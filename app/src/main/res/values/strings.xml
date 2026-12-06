@@ -1,0 +1,223 @@
+<resources>
+    <string name="app_name">StrikeGore</string>
+
+    <!-- Title Screen -->
+    <string name="engine_badge">WINTER NEW YEAR EDITION</string>
+    <string name="engine_version">TACTICAL OPS ENGINE v3.0</string>
+    <string name="audio_on">AUDIO ON</string>
+    <string name="audio_off">AUDIO OFF</string>
+    <string name="hero_title">STRIKEGORE</string>
+    <string name="hero_tagline">Winter New Year 3.0 Edition! Battle on snow-covered maps, unbox festive skins with zero duplicates, and lead your 5v5 squad.</string>
+    <string name="choose_squad">CHOOSE SQUAD</string>
+    <string name="squad_ct">CT Forces</string>
+    <string name="squad_ct_desc">Defuse &amp; Hold</string>
+    <string name="squad_t">T Cell</string>
+    <string name="squad_t_desc">Breach &amp; Plant</string>
+    <string name="operation_map">OPERATION MAP</string>
+    <string name="map_dust2">Dust II</string>
+    <string name="map_dust2_desc">Winter Dust II</string>
+    <string name="map_awp_lego">AWP Lego</string>
+    <string name="map_awp_lego_desc">Snowy Deathmatch</string>
+    <string name="map_office">Office</string>
+    <string name="map_office_desc">New Year Office</string>
+    <string name="objective_mode">OBJECTIVE MODE</string>
+    <string name="mode_bomb">Bomb Defusal</string>
+    <string name="mode_bomb_desc">8 Rounds 5v5</string>
+    <string name="mode_bomb_locked_desc">Locked on AWP Lego</string>
+    <string name="mode_dm">Deathmatch</string>
+    <string name="mode_dm_desc">Instant Action</string>
+    <string name="bot_difficulty_label">BOT DIFFICULTY RATING</string>
+    <string name="deploy_cta">DEPLOY INTO COMBAT</string>
+    <string name="controls_hint">Left Pad: Move  •  Hold Fire or Right Pad: Aim  •  Left Fire + Custom HUD</string>
+    <string name="nav_cases">CASES</string>
+    <string name="nav_inventory">INVENTORY</string>
+    <string name="nav_hud_editor">CONTROLS</string>
+
+    <!-- Cases, Inventory & First-Login Gift -->
+    <string name="gift_title">FIRST DEPLOYMENT SUPPLY DROP</string>
+    <string name="gift_subtitle">Happy New Year in StrikeGore v3.0! Claim Glock-18 | Tide, Butterfly | Dragon Glass, and 1,500 SC.</string>
+    <string name="gift_claim_cta">CLAIM &amp; EQUIP</string>
+    <string name="cases_title">SUPPLY CASES</string>
+    <string name="case_open_cta">OPEN CASE</string>
+    <string name="case_insufficient">NOT ENOUGH SC</string>
+    <string name="case_all_collected">ALL COLLECTED</string>
+    <string name="case_remaining_fmt">%1$d/%2$d LEFT</string>
+    <string name="case_no_duplicates_note">NO DUPLICATES • ONLY NEW SKINS</string>
+    <string name="case_unboxed_title">UNBOXED ITEM</string>
+    <string name="case_spinning_fmt">OPENING %1$s…</string>
+    <string name="spin_skip">SKIP</string>
+    <string name="unbox_continue">CONTINUE</string>
+    <string name="equip_cta">EQUIP</string>
+    <string name="equipped_cta">EQUIPPED</string>
+    <string name="inventory_title">ARMORY INVENTORY</string>
+    <string name="inventory_empty">Open weapon or knife cases to unlock custom skins and combat effects.</string>
+    <string name="filter_all">ALL</string>
+    <string name="filter_weapons">WEAPONS</string>
+    <string name="filter_knives">KNIVES</string>
+    <string name="weapon_filter_all">ALL GUNS</string>
+    <string name="inv_collected_fmt">%1$d/%2$d COLLECTED</string>
+    <string name="sc_balance_fmt">%1$d SC</string>
+    <string name="knife_model_fmt">MODEL: %1$s</string>
+
+    <!-- Controls Layout Editor -->
+    <string name="hud_editor_title">CUSTOMIZE TOUCH CONTROLS</string>
+    <string name="hud_editor_hint">Drag any button to reposition. Tap a button to adjust size.</string>
+    <string name="hud_editor_save">SAVE LAYOUT</string>
+    <string name="hud_editor_reset">RESET DEFAULT</string>
+    <string name="hud_editor_size_fmt">SIZE: %1$d%%</string>
+    <string name="hud_editor_selected_fmt">SELECTED: %1$s</string>
+    <string name="edit_controls_button">EDIT CONTROLS</string>
+    <string name="round_counter_fmt">RND %1$d/%2$d</string>
+
+    <!-- HUD & Gameplay -->
+    <string name="phase_buy">BUY PHASE</string>
+    <string name="phase_live">COMBAT LIVE</string>
+    <string name="phase_bomb_planted">BOMB PLANTED</string>
+    <string name="phase_round_end">ROUND OVER</string>
+    <string name="phase_deathmatch">DEATHMATCH</string>
+    <string name="ct_short">CT</string>
+    <string name="t_short">T</string>
+    <string name="buy_label">BUY</string>
+    <string name="score_label">TAB</string>
+    <string name="pause_label">MENU</string>
+    <string name="fire_label">FIRE</string>
+    <string name="fire_left_label">FIRE</string>
+    <string name="ads_label">SCOPE</string>
+    <string name="reload_label">RELOAD</string>
+    <string name="jump_label">JUMP</string>
+    <string name="crouch_label">CROUCH</string>
+    <string name="plant_label">PLANT C4</string>
+    <string name="defuse_label">DEFUSE C4</string>
+    <string name="throw_label">HE</string>
+    <string name="knife_label">KNIFE</string>
+    <string name="inspect_label">INSPECT</string>
+    <string name="camera_1p_label">1P</string>
+    <string name="camera_3p_label">3P</string>
+    <string name="fps_badge_fmt">%1$d FPS</string>
+    <string name="lan_badge_fmt">LAN: %1$d</string>
+    <string name="reloading_banner">RELOADING…</string>
+    <string name="planting_banner">PLANTING C4…</string>
+    <string name="defusing_banner">DEFUSING C4…</string>
+
+    <!-- Spectator -->
+    <string name="spectator_follow">FOLLOW CAM</string>
+    <string name="spectator_free">FREE CAM</string>
+    <string name="spectator_prev">PREV</string>
+    <string name="spectator_next">NEXT</string>
+    <string name="spectator_up">ASCEND</string>
+    <string name="spectator_down">DESCEND</string>
+    <string name="spectator_watching">SPECTATING: %1$s (%2$d HP)</string>
+    <string name="spectator_free_hint">Drag to look • Left Pad to fly • Ascend/Descend</string>
+
+    <!-- Buy Menu -->
+    <string name="buy_menu_title">TACTICAL ARMORY</string>
+    <string name="buy_menu_closed">BUY TIME EXPIRED (15s LIMIT)</string>
+    <string name="owned_tag">EQUIPPED</string>
+    <string name="close_button">CLOSE</string>
+    <string name="cat_pistols">PISTOLS</string>
+    <string name="cat_smgs">SMGs &amp; SHOTGUN</string>
+    <string name="cat_rifles">RIFLES &amp; SNIPERS</string>
+    <string name="cat_gear">GEAR &amp; UTILITY</string>
+
+    <!-- Scoreboard & Match Complete -->
+    <string name="scoreboard_title">MATCH SCOREBOARD</string>
+    <string name="col_operator">OPERATOR</string>
+    <string name="col_kills">K</string>
+    <string name="col_deaths">D</string>
+    <string name="col_cash">CASH</string>
+    <string name="col_status">STATUS</string>
+    <string name="status_alive">ALIVE</string>
+    <string name="status_dead">KIA</string>
+    <string name="ct_win_title">COUNTER-TERRORISTS WIN</string>
+    <string name="t_win_title">TERRORISTS WIN</string>
+    <string name="next_round_in">NEXT ROUND IN %1$ds</string>
+    <string name="match_victory">VICTORY</string>
+    <string name="match_defeat">DEFEAT</string>
+    <string name="match_reward_sc">+%1$d SC BONUS (+%2$d SC TOTAL)</string>
+    <string name="kill_reward_sc">+100 SC</string>
+    <string name="play_again">PLAY AGAIN</string>
+
+    <!-- Pause, FPS & Graphics Settings -->
+    <string name="pause_title">TACTICAL PAUSE</string>
+    <string name="resume_game">RESUME OPERATION</string>
+    <string name="sensitivity_label">AIM SENSITIVITY</string>
+    <string name="audio_setting_label">COMBAT AUDIO</string>
+    <string name="fps_target_label">FPS LIMIT</string>
+    <string name="graphics_quality_label">GRAPHICS</string>
+    <string name="show_fps_label">FPS METER</string>
+    <string name="third_person_label">3RD PERSON VIEW</string>
+    <string name="auto_fire_label">AUTO-FIRE ON TARGET</string>
+    <string name="restart_match">RESTART MATCH</string>
+    <string name="exit_to_title">ABORT TO HQ</string>
+
+    <!-- LAN Multiplayer Lobby -->
+    <string name="nav_lan">LAN</string>
+    <string name="lan_title">LOCAL WI-FI / LAN MULTIPLAYER</string>
+    <string name="lan_subtitle">Play together on the same Wi-Fi network or mobile hotspot without internet.</string>
+    <string name="lan_callsign_label">CALLSIGN</string>
+    <string name="callsign_save">SAVE</string>
+    <string name="callsign_saved">SAVED</string>
+    <string name="cd_save_callsign">Save player nickname</string>
+    <string name="lan_you_badge">YOU</string>
+    <string name="lan_host_cta">CREATE LAN SERVER</string>
+    <string name="lan_stop_cta">STOP / LEAVE LAN</string>
+    <string name="lan_start_match_cta">START LAN MATCH</string>
+    <string name="lan_your_ip_fmt">YOUR LAN IP: %1$s</string>
+    <string name="lan_discovered_label">AVAILABLE LAN SERVERS</string>
+    <string name="lan_scanning">Scanning local Wi-Fi for rooms…</string>
+    <string name="lan_join_cta">JOIN</string>
+    <string name="lan_ip_hint">Host IP (e.g. 192.168.1.10)</string>
+    <string name="lan_connect_ip_cta">CONNECT IP</string>
+    <string name="lan_connected_players">CONNECTED PLAYERS</string>
+    <string name="lan_waiting_host">Connected! Waiting for host to start match…</string>
+    <string name="bot_count_section">BOTS ON MAP (MAX 10 • 5 CT / 5 T)</string>
+    <string name="ct_bots_fmt">CT: %1$d/5</string>
+    <string name="t_bots_fmt">T: %1$d/5</string>
+    <string name="total_bots_fmt">%1$d/10</string>
+    <string name="lan_bots_label">LAN BOTS (0–5 CT / 0–5 T)</string>
+    <string name="lan_chat_title">LAN SQUAD CHAT</string>
+    <string name="lan_chat_hint">Message squad…</string>
+    <string name="lan_chat_send">SEND</string>
+    <string name="lan_chat_empty">No messages yet. Coordinate your squad tactics here.</string>
+    <string name="chat_label">CHAT</string>
+    <string name="chat_quick_rush_a">Rush A!</string>
+    <string name="chat_quick_rush_b">Rush B!</string>
+    <string name="chat_quick_help">Need backup!</string>
+    <string name="chat_quick_defuse">Defuse C4!</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="cd_title_backdrop">Tactical desert courtyard background</string>
+    <string name="cd_audio_toggle">Toggle combat audio</string>
+    <string name="cd_pause_button">Open tactical pause menu</string>
+    <string name="cd_buy_button">Open weapon buy menu</string>
+    <string name="cd_scoreboard_button">Open match scoreboard</string>
+    <string name="cd_chat_button">Open LAN squad chat</string>
+    <string name="cd_send_chat">Send LAN chat message</string>
+    <string name="cd_radar_map">Tactical radar minimap</string>
+    <string name="cd_splash_logo">MAK Studio launch screen</string>
+    <string name="cd_game_logo">StrikeGore tactical emblem</string>
+    <string name="cd_ct_operator">Special Forces operator preview</string>
+    <string name="cd_t_operator">Terrorist operator preview</string>
+    <string name="cd_glock_tide_preview">Glock-18 Tide weapon skin preview</string>
+    <string name="cd_butterfly_dragon_glass_preview">Butterfly Dragon Glass knife skin preview</string>
+
+    <!-- Language & Weapon Restrictions -->
+    <string name="language_label">LANGUAGE</string>
+    <string name="lang_en">EN</string>
+    <string name="lang_ru">RU</string>
+    <string name="weapon_rule_label">WEAPON RESTRICTION</string>
+    <string name="rule_all">All</string>
+    <string name="rule_knives">Knives Only</string>
+    <string name="rule_pistols">Pistols Only</string>
+    <string name="rule_snipers">Snipers Only</string>
+    <string name="rule_shotguns">Shotguns Only</string>
+    <string name="rule_smgs">SMGs Only</string>
+    <string name="rule_rifles">Rifles Only</string>
+    <string name="rule_restricted_tag">RESTRICTED</string>
+    <string name="gear_kevlar">Kevlar + Helmet</string>
+    <string name="gear_he">HE Grenade</string>
+    <string name="gear_defuse_kit">Defuse Kit</string>
+    <string name="buy_available_fmt">CASH: $%1$d</string>
+    <string name="kill_reward_knife_cash">+$1500</string>
+    <string name="match_chat_title">MATCH CHAT</string>
+</resources>

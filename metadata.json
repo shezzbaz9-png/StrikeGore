@@ -1,0 +1,6 @@
+{
+  "name": "StrikeGore",
+  "description": "Tactical 5v5 3D First-Person Shooter featuring Bomb Defusal (8 Rounds), Deathmatch, destructible barriers and explosive barrels, weapon & knife cases, skins with effects, and customizable controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

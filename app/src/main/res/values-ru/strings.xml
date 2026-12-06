@@ -1,0 +1,223 @@
+<resources>
+    <string name="app_name">StrikeGore</string>
+
+    <!-- Title Screen -->
+    <string name="engine_badge">НОВОГОДНЕЕ ЗИМНЕЕ ИЗДАНИЕ</string>
+    <string name="engine_version">TACTICAL OPS ENGINE v3.0</string>
+    <string name="audio_on">ЗВУК ВКЛ</string>
+    <string name="audio_off">ЗВУК ВЫКЛ</string>
+    <string name="hero_title">STRIKEGORE</string>
+    <string name="hero_tagline">Новогодняя версия 3.0! Сражайся на заснеженных картах с праздничным оружием и открывай кейсы без повторных скинов.</string>
+    <string name="choose_squad">ВЫБОР КОМАНДЫ</string>
+    <string name="squad_ct">Спецназ (CT)</string>
+    <string name="squad_ct_desc">Обезвредить C4</string>
+    <string name="squad_t">Террористы (T)</string>
+    <string name="squad_t_desc">Штурм и закладка</string>
+    <string name="operation_map">КАРТА БОЯ</string>
+    <string name="map_dust2">Dust II</string>
+    <string name="map_dust2_desc">Зимний Dust II</string>
+    <string name="map_awp_lego">AWP Lego</string>
+    <string name="map_awp_lego_desc">Снежный Бой</string>
+    <string name="map_office">Office</string>
+    <string name="map_office_desc">Новогодний Office</string>
+    <string name="objective_mode">РЕЖИМ ИГРЫ</string>
+    <string name="mode_bomb">Закладка бомбы</string>
+    <string name="mode_bomb_desc">8 раундов 5на5</string>
+    <string name="mode_bomb_locked_desc">Недоступно на AWP Lego</string>
+    <string name="mode_dm">Бой насмерть</string>
+    <string name="mode_dm_desc">Быстрый респавн</string>
+    <string name="bot_difficulty_label">СЛОЖНОСТЬ БОТОВ</string>
+    <string name="deploy_cta">В БОЙ</string>
+    <string name="controls_hint">Слева: Ходьба  •  Справа / Огонь: Прицел  •  Настройка кнопок</string>
+    <string name="nav_cases">КЕЙСЫ</string>
+    <string name="nav_inventory">ИНВЕНТАРЬ</string>
+    <string name="nav_hud_editor">КНОПКИ</string>
+
+    <!-- Cases, Inventory & First-Login Gift -->
+    <string name="gift_title">ПОДАРОК ПЕРВОЙ ВЫСАДКИ</string>
+    <string name="gift_subtitle">С Новым годом в StrikeGore v3.0! Вы получили Glock-18 | Tide, Нож-бабочка | Dragon Glass и 1 500 SC.</string>
+    <string name="gift_claim_cta">ЗАБРАТЬ И НАДЕТЬ</string>
+    <string name="cases_title">КЕЙСЫ СНАБЖЕНИЯ</string>
+    <string name="case_open_cta">ОТКРЫТЬ КЕЙС</string>
+    <string name="case_insufficient">НЕ ХВАТАЕТ SC</string>
+    <string name="case_all_collected">ВСЕ СОБРАНЫ</string>
+    <string name="case_remaining_fmt">ОСТАЛОСЬ %1$d/%2$d</string>
+    <string name="case_no_duplicates_note">БЕЗ ДУБЛИКАТОВ • ТОЛЬКО НОВЫЕ СКИНЫ</string>
+    <string name="case_unboxed_title">ВЫПАЛ ПРЕДМЕТ</string>
+    <string name="case_spinning_fmt">ОТКРЫВАЕМ %1$s…</string>
+    <string name="spin_skip">ПРОПУСТИТЬ</string>
+    <string name="unbox_continue">ДАЛЕЕ</string>
+    <string name="equip_cta">НАДЕТЬ</string>
+    <string name="equipped_cta">НАДЕТО</string>
+    <string name="inventory_title">АРСЕНАЛ И СКИНЫ</string>
+    <string name="inventory_empty">Открывайте кейсы с оружием и ножами, чтобы получать редкие скины.</string>
+    <string name="filter_all">ВСЕ</string>
+    <string name="filter_weapons">ОРУЖИЕ</string>
+    <string name="filter_knives">НОЖИ</string>
+    <string name="weapon_filter_all">ВСЕ ПУШКИ</string>
+    <string name="inv_collected_fmt">СОБРАНО %1$d/%2$d</string>
+    <string name="sc_balance_fmt">%1$d SC</string>
+    <string name="knife_model_fmt">МОДЕЛЬ: %1$s</string>
+
+    <!-- Controls Layout Editor -->
+    <string name="hud_editor_title">НАСТРОЙКА УПРАВЛЕНИЯ</string>
+    <string name="hud_editor_hint">Перетащите кнопку для смены позиции. Нажмите, чтобы изменить размер.</string>
+    <string name="hud_editor_save">СОХРАНИТЬ</string>
+    <string name="hud_editor_reset">СБРОС</string>
+    <string name="hud_editor_size_fmt">РАЗМЕР: %1$d%%</string>
+    <string name="hud_editor_selected_fmt">ВЫБРАНО: %1$s</string>
+    <string name="edit_controls_button">НАСТРОИТЬ КНОПКИ</string>
+    <string name="round_counter_fmt">РАУНД %1$d/%2$d</string>
+
+    <!-- HUD & Gameplay -->
+    <string name="phase_buy">ЗАКУПКА</string>
+    <string name="phase_live">БОЙ ИДЁТ</string>
+    <string name="phase_bomb_planted">БОМБА ЗАЛОЖЕНА</string>
+    <string name="phase_round_end">КОНЕЦ РАУНДА</string>
+    <string name="phase_deathmatch">БОЙ НАСМЕРТЬ</string>
+    <string name="ct_short">CT</string>
+    <string name="t_short">T</string>
+    <string name="buy_label">КУПИТЬ</string>
+    <string name="score_label">СЧЁТ</string>
+    <string name="pause_label">МЕНЮ</string>
+    <string name="fire_label">ОГОНЬ</string>
+    <string name="fire_left_label">ОГОНЬ</string>
+    <string name="ads_label">ПРИЦЕЛ</string>
+    <string name="reload_label">ПЕРЕЗ.</string>
+    <string name="jump_label">ПРЫЖОК</string>
+    <string name="crouch_label">ПРИСЕД</string>
+    <string name="plant_label">ЗАЛОЖИТЬ</string>
+    <string name="defuse_label">САПЁР</string>
+    <string name="throw_label">ГР.</string>
+    <string name="knife_label">НОЖ</string>
+    <string name="inspect_label">ОСМОТР</string>
+    <string name="camera_1p_label">1Л</string>
+    <string name="camera_3p_label">3Л</string>
+    <string name="fps_badge_fmt">%1$d FPS</string>
+    <string name="lan_badge_fmt">LAN: %1$d</string>
+    <string name="reloading_banner">ПЕРЕЗАРЯДКА…</string>
+    <string name="planting_banner">ЗАКЛАДКА C4…</string>
+    <string name="defusing_banner">ОБЕЗВРЕЖИВАНИЕ…</string>
+
+    <!-- Spectator -->
+    <string name="spectator_follow">ЗА ИГРОКОМ</string>
+    <string name="spectator_free">СВОБОДНАЯ</string>
+    <string name="spectator_prev">ПРЕД</string>
+    <string name="spectator_next">СЛЕД</string>
+    <string name="spectator_up">ВВЕРХ</string>
+    <string name="spectator_down">ВНИЗ</string>
+    <string name="spectator_watching">НАБЛЮДЕНИЕ: %1$s (%2$d HP)</string>
+    <string name="spectator_free_hint">Поворот: свайп • Движение: стик • Вверх/Вниз</string>
+
+    <!-- Buy Menu -->
+    <string name="buy_menu_title">ТАКТИЧЕСКИЙ МАГАЗИН</string>
+    <string name="buy_menu_closed">ВРЕМЯ ЗАКУПКИ ИСТЕКЛО (15с)</string>
+    <string name="owned_tag">КУПЛЕНО</string>
+    <string name="close_button">ЗАКРЫТЬ</string>
+    <string name="cat_pistols">ПИСТОЛЕТЫ</string>
+    <string name="cat_smgs">ПП И ДРОБОВИК</string>
+    <string name="cat_rifles">ВИНТОВКИ И СНАЙПЕРКИ</string>
+    <string name="cat_gear">СНАРЯЖЕНИЕ</string>
+
+    <!-- Scoreboard & Match Complete -->
+    <string name="scoreboard_title">ТАБЛИЦА СЧЁТА</string>
+    <string name="col_operator">БОЕЦ</string>
+    <string name="col_kills">У</string>
+    <string name="col_deaths">С</string>
+    <string name="col_cash">ДЕНЬГИ</string>
+    <string name="col_status">СТАТУС</string>
+    <string name="status_alive">ЖИВ</string>
+    <string name="status_dead">УБИТ</string>
+    <string name="ct_win_title">ПОБЕДА СПЕЦНАЗА</string>
+    <string name="t_win_title">ПОБЕДА ТЕРРОРИСТОВ</string>
+    <string name="next_round_in">СЛЕД. РАУНД ЧЕРЕЗ %1$dс</string>
+    <string name="match_victory">ПОБЕДА</string>
+    <string name="match_defeat">ПОРАЖЕНИЕ</string>
+    <string name="match_reward_sc">+%1$d SC БОНУС (+%2$d SC ВСЕГО)</string>
+    <string name="kill_reward_sc">+100 SC</string>
+    <string name="play_again">ИГРАТЬ СНОВА</string>
+
+    <!-- Pause, FPS & Graphics Settings -->
+    <string name="pause_title">ПАУЗА</string>
+    <string name="resume_game">ПРОДОЛЖИТЬ БОЙ</string>
+    <string name="sensitivity_label">ЧУВСТВИТЕЛЬНОСТЬ</string>
+    <string name="audio_setting_label">ЗВУК БОЯ</string>
+    <string name="fps_target_label">ЛИМИТ FPS</string>
+    <string name="graphics_quality_label">ГРАФИКА</string>
+    <string name="show_fps_label">СЧЁТЧИК FPS</string>
+    <string name="third_person_label">ВИД ОТ 3-ГО ЛИЦА</string>
+    <string name="auto_fire_label">АВТООГОНЬ</string>
+    <string name="restart_match">ПЕРЕЗАПУСТИТЬ</string>
+    <string name="exit_to_title">ВЫЙТИ В МЕНЮ</string>
+
+    <!-- LAN Multiplayer Lobby -->
+    <string name="nav_lan">LAN</string>
+    <string name="lan_title">ЛОКАЛЬНЫЙ WI-FI / LAN МУЛЬТИПЛЕЕР</string>
+    <string name="lan_subtitle">Играйте вместе по общему Wi-Fi или точке доступа без интернета.</string>
+    <string name="lan_callsign_label">ПОЗЫВНОЙ</string>
+    <string name="callsign_save">СОХР.</string>
+    <string name="callsign_saved">ГОТОВО</string>
+    <string name="cd_save_callsign">Сохранить позывной игрока</string>
+    <string name="lan_you_badge">ВЫ</string>
+    <string name="lan_host_cta">СОЗДАТЬ LAN СЕРВЕР</string>
+    <string name="lan_stop_cta">ОСТАНОВИТЬ / ВЫЙТИ</string>
+    <string name="lan_start_match_cta">НАЧАТЬ LAN МАТЧ</string>
+    <string name="lan_your_ip_fmt">ВАШ LAN IP: %1$s</string>
+    <string name="lan_discovered_label">ДОСТУПНЫЕ LAN КОМНАТЫ</string>
+    <string name="lan_scanning">Поиск комнат в локальной сети…</string>
+    <string name="lan_join_cta">ВОЙТИ</string>
+    <string name="lan_ip_hint">IP хоста (напр. 192.168.1.10)</string>
+    <string name="lan_connect_ip_cta">ПОДКЛЮЧИТЬСЯ</string>
+    <string name="lan_connected_players">ИГРОКИ В КОМНАТЕ</string>
+    <string name="lan_waiting_host">Подключено! Ожидание старта от хоста…</string>
+    <string name="bot_count_section">БОТЫ НА КАРТЕ (МАКС 10 • 5 CT / 5 T)</string>
+    <string name="ct_bots_fmt">CT: %1$d/5</string>
+    <string name="t_bots_fmt">T: %1$d/5</string>
+    <string name="total_bots_fmt">%1$d/10</string>
+    <string name="lan_bots_label">БОТЫ В LAN (0–5 CT / 0–5 T)</string>
+    <string name="lan_chat_title">ЧАТ ОТРЯДА LAN</string>
+    <string name="lan_chat_hint">Сообщение в чат…</string>
+    <string name="lan_chat_send">ОТПР.</string>
+    <string name="lan_chat_empty">Сообщений пока нет. Пишите тактику и хвастайтесь скинами.</string>
+    <string name="chat_label">ЧАТ</string>
+    <string name="chat_quick_rush_a">Рашим А!</string>
+    <string name="chat_quick_rush_b">Рашим Б!</string>
+    <string name="chat_quick_help">Нужна помощь!</string>
+    <string name="chat_quick_defuse">Разминируйте!</string>
+
+    <!-- Accessibility Content Descriptions -->
+    <string name="cd_title_backdrop">Фон тактической карты</string>
+    <string name="cd_audio_toggle">Переключить звук боя</string>
+    <string name="cd_pause_button">Открыть меню паузы</string>
+    <string name="cd_buy_button">Открыть магазин оружия</string>
+    <string name="cd_scoreboard_button">Открыть таблицу счёта</string>
+    <string name="cd_chat_button">Открыть игровой чат</string>
+    <string name="cd_send_chat">Отправить сообщение в чат</string>
+    <string name="cd_radar_map">Тактический радар</string>
+    <string name="cd_splash_logo">Экран запуска MAK Studio</string>
+    <string name="cd_game_logo">Эмблема StrikeGore</string>
+    <string name="cd_ct_operator">Боец спецназа CT</string>
+    <string name="cd_t_operator">Боец отряда T</string>
+    <string name="cd_glock_tide_preview">Скин Glock-18 Tide</string>
+    <string name="cd_butterfly_dragon_glass_preview">Скин Нож-бабочка Dragon Glass</string>
+
+    <!-- Language & Weapon Restrictions -->
+    <string name="language_label">ЯЗЫК</string>
+    <string name="lang_en">EN</string>
+    <string name="lang_ru">RU</string>
+    <string name="weapon_rule_label">ОГРАНИЧЕНИЕ ОРУЖИЯ</string>
+    <string name="rule_all">Любое</string>
+    <string name="rule_knives">Только ножи</string>
+    <string name="rule_pistols">Пистолеты</string>
+    <string name="rule_snipers">Снайперки</string>
+    <string name="rule_shotguns">Дробовики</string>
+    <string name="rule_smgs">ПП (SMG)</string>
+    <string name="rule_rifles">Винтовки</string>
+    <string name="rule_restricted_tag">ЗАПРЕЩЕНО</string>
+    <string name="gear_kevlar">Броня + Шлем</string>
+    <string name="gear_he">Граната HE</string>
+    <string name="gear_defuse_kit">Набор сапёра</string>
+    <string name="buy_available_fmt">ДЕНЬГИ: $%1$d</string>
+    <string name="kill_reward_knife_cash">+$1500</string>
+    <string name="match_chat_title">ЧАТ МАТЧА</string>
+</resources>
