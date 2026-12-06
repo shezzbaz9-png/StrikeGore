@@ -6,14 +6,20 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.strikeforce.engine.RefreshRateHelper
@@ -50,6 +56,29 @@ class MainActivity : ComponentActivity() {
             setLocale(locale)
           }
           baseContext.createConfigurationContext(config)
+        }
+
+        val lifecycleOwner = LocalLifecycleOwner.current
+        var isForeground by remember {
+          mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        }
+        DisposableEffect(lifecycleOwner) {
+          val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+              Lifecycle.Event.ON_RESUME -> isForeground = true
+              Lifecycle.Event.ON_PAUSE -> isForeground = false
+              else -> Unit
+            }
+          }
+          lifecycleOwner.lifecycle.addObserver(observer)
+          onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
+        LaunchedEffect(uiState.screen, isForeground) {
+          vm.updateMenuMusicState(
+            onMainMenu = uiState.screen == ActiveScreen.TITLE,
+            inForeground = isForeground,
+          )
         }
 
         LaunchedEffect(settings.fpsTarget) {

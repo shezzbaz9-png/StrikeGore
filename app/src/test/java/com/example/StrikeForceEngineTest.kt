@@ -1707,4 +1707,32 @@ class StrikeForceEngineTest {
     assertEquals(Team.T, sim.hudState.value.roundWinner)
     sound.release()
   }
+
+  @Test
+  fun mainMenuBackgroundMusicAssetAndStateTransitionsWork() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val rawBytes = app.resources.openRawResource(R.raw.bgm_main_menu).use { it.readBytes() }
+    assertTrue("Bundled bgm_main_menu MP3 should be > 1MB (was ${rawBytes.size})", rawBytes.size > 1_000_000)
+
+    val sound = SoundEngine(app)
+    assertFalse(sound.shouldPlayMenuMusic)
+
+    sound.setMenuMusicPlayback(onMainMenu = true, inForeground = true)
+    assertTrue(sound.shouldPlayMenuMusic)
+
+    sound.setMuted(true)
+    assertFalse(sound.shouldPlayMenuMusic)
+
+    sound.setMuted(false)
+    assertTrue(sound.shouldPlayMenuMusic)
+
+    sound.setMenuMusicPlayback(onMainMenu = true, inForeground = false)
+    assertFalse(sound.shouldPlayMenuMusic)
+
+    sound.setMenuMusicPlayback(onMainMenu = false, inForeground = true)
+    assertFalse(sound.shouldPlayMenuMusic)
+
+    sound.release()
+    assertFalse(sound.shouldPlayMenuMusic)
+  }
 }

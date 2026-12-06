@@ -181,6 +181,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
+  fun updateMenuMusicState(onMainMenu: Boolean, inForeground: Boolean) {
+    soundEngine.setMenuMusicPlayback(onMainMenu = onMainMenu, inForeground = inForeground)
+  }
+
   fun selectTeam(team: Team) {
     _uiState.update { it.copy(selectedTeam = team) }
   }

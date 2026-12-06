@@ -2,7 +2,9 @@ package com.example.strikeforce.engine
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.SoundPool
+import com.example.R
 import com.example.strikeforce.model.WeaponId
 import java.io.File
 import java.io.FileOutputStream
@@ -15,9 +17,16 @@ import kotlin.random.Random
 
 class SoundEngine(context: Context) {
 
+  private val appContext: Context = context.applicationContext
   private val soundPool: SoundPool
+  private var menuPlayer: MediaPlayer? = null
+  private var onMainMenu: Boolean = false
+  private var inForeground: Boolean = true
   private var isMuted: Boolean = false
   private var loaded = false
+
+  val shouldPlayMenuMusic: Boolean
+    get() = onMainMenu && inForeground && !isMuted
 
   private var idRifle = 0
   private var idSilenced = 0
@@ -63,8 +72,91 @@ class SoundEngine(context: Context) {
     }.start()
   }
 
+  @Synchronized
   fun setMuted(muted: Boolean) {
     isMuted = muted
+    refreshMenuMusic()
+  }
+
+  @Synchronized
+  fun setMenuMusicPlayback(onMainMenu: Boolean, inForeground: Boolean) {
+    this.onMainMenu = onMainMenu
+    this.inForeground = inForeground
+    refreshMenuMusic()
+  }
+
+  private fun refreshMenuMusic() {
+    if (!onMainMenu) {
+      releaseMenuPlayer()
+      return
+    }
+    if (inForeground && !isMuted) {
+      val player = ensureMenuPlayer() ?: return
+      try {
+        if (!player.isPlaying) {
+          player.start()
+        }
+      } catch (_: Throwable) {
+        releaseMenuPlayer()
+      }
+    } else {
+      try {
+        if (menuPlayer?.isPlaying == true) {
+          menuPlayer?.pause()
+        }
+      } catch (_: Throwable) {
+        releaseMenuPlayer()
+      }
+    }
+  }
+
+  private fun ensureMenuPlayer(): MediaPlayer? {
+    menuPlayer?.let { return it }
+    return try {
+      val afd = appContext.resources.openRawResourceFd(R.raw.bgm_main_menu)
+      val mp = if (afd != null) {
+        MediaPlayer().also { player ->
+          try {
+            player.setAudioAttributes(
+              AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                .build(),
+            )
+            player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            player.isLooping = true
+            player.setVolume(0.55f, 0.55f)
+            player.prepare()
+          } finally {
+            afd.close()
+          }
+        }
+      } else {
+        MediaPlayer.create(appContext, R.raw.bgm_main_menu)?.apply {
+          isLooping = true
+          setVolume(0.55f, 0.55f)
+        }
+      }
+      menuPlayer = mp
+      mp
+    } catch (_: Throwable) {
+      null
+    }
+  }
+
+  private fun releaseMenuPlayer() {
+    val mp = menuPlayer ?: return
+    menuPlayer = null
+    try {
+      if (mp.isPlaying) {
+        mp.stop()
+      }
+    } catch (_: Throwable) {
+    }
+    try {
+      mp.release()
+    } catch (_: Throwable) {
+    }
   }
 
   fun playWeaponFire(weaponId: WeaponId, volumeScale: Float = 1f) {
@@ -128,7 +220,10 @@ class SoundEngine(context: Context) {
     soundPool.play(idHitmarker, 0.9f, 0.9f, 1, 0, 1.25f)
   }
 
+  @Synchronized
   fun release() {
+    onMainMenu = false
+    releaseMenuPlayer()
     soundPool.release()
   }
 
