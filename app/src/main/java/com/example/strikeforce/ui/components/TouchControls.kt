@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ import com.example.strikeforce.model.ControlLayoutConfig
 import com.example.strikeforce.model.ControlPos
 import com.example.strikeforce.model.HudState
 import com.example.strikeforce.model.SpectatorMode
+import com.example.strikeforce.model.WeaponId
 import com.example.strikeforce.model.WeaponSlot
 import com.example.ui.theme.Amber400
 import com.example.ui.theme.Amber500
@@ -77,6 +79,7 @@ fun TouchControls(
   onCycleWeapon: () -> Unit,
   onSelectSlot: (WeaponSlot) -> Unit,
   onInspect: () -> Unit = {},
+  onDropWeapon: () -> Unit = {},
   onToggleThirdPerson: () -> Unit = {},
 ) {
   var stickOffset by remember { mutableStateOf(Offset.Zero) }
@@ -88,12 +91,19 @@ fun TouchControls(
     simulation.isFiringInput = rightFireHeld || leftFireHeld
   }
 
+  LaunchedEffect(hud.flyModeEnabled, hud.playerAlive) {
+    if (!hud.flyModeEnabled || !hud.playerAlive) {
+      simulation.flyAscendInput = 0f
+    }
+  }
+
   DisposableEffect(simulation) {
     onDispose {
       simulation.moveInputX = 0f
       simulation.moveInputY = 0f
       simulation.isFiringInput = false
       simulation.isUsingActionInput = false
+      simulation.flyAscendInput = 0f
     }
   }
 
@@ -258,8 +268,10 @@ fun TouchControls(
           onClick = onCycleWeapon,
         )
         CompactTouchButton(
-          label = stringResource(R.string.knife_label),
-          accent = Slate300,
+          label = stringResource(
+            if (!hud.hasKnife || hud.activeWeaponId == WeaponId.KNIFE) R.string.fists_label else R.string.knife_label,
+          ),
+          accent = if (hud.activeWeaponId == WeaponId.FISTS) Amber400 else Slate300,
           tag = "knife_button",
           width = btnW,
           height = btnH,
@@ -357,6 +369,24 @@ fun TouchControls(
         )
       }
 
+      // Drop Weapon / Throw Knife Button
+      if (hud.activeWeaponId != WeaponId.FISTS) {
+        val dropPos = controlLayout.posOf(ControlButtonId.DROP)
+        val dropW = (64.dp * dropPos.scale).coerceAtLeast(48.dp)
+        val dropH = (48.dp * dropPos.scale).coerceAtLeast(48.dp)
+        val isKnifeActive = hud.activeWeaponId == WeaponId.KNIFE
+        Box(modifier = Modifier.offset { placedOffset(dropPos, dropW, dropH) }) {
+          CompactTouchButton(
+            label = stringResource(if (isKnifeActive) R.string.throw_knife_label else R.string.drop_label),
+            accent = if (isKnifeActive) Amber400 else Red400,
+            tag = "drop_weapon_button",
+            width = dropW,
+            height = dropH,
+            onClick = onDropWeapon,
+          )
+        }
+      }
+
       // Camera View Toggle (1P / 3P)
       val camPos = controlLayout.posOf(ControlButtonId.CAMERA_VIEW)
       val camW = (56.dp * camPos.scale).coerceAtLeast(48.dp)
@@ -403,6 +433,33 @@ fun TouchControls(
           },
           onLookDrag = { dx, dy -> simulation.addLookDelta(dx, dy) },
         )
+      }
+
+      if (hud.flyModeEnabled) {
+        Column(
+          modifier = Modifier
+            .align(Alignment.CenterEnd)
+            .safeDrawingPadding()
+            .padding(end = 14.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          HoldActionButton(
+            label = stringResource(R.string.mod_fly_up),
+            accent = Emerald400,
+            tag = "fly_up_button",
+            width = 96.dp,
+            height = 48.dp,
+            onPressChange = { pressed -> simulation.flyAscendInput = if (pressed) 1f else 0f },
+          )
+          HoldActionButton(
+            label = stringResource(R.string.mod_fly_down),
+            accent = Amber400,
+            tag = "fly_down_button",
+            width = 96.dp,
+            height = 48.dp,
+            onPressChange = { pressed -> simulation.flyAscendInput = if (pressed) -1f else 0f },
+          )
+        }
       }
     } else if (hud.spectatorMode == SpectatorMode.FREE_CAM) {
       Column(

@@ -137,7 +137,18 @@ class TacticalGlRenderer(
       builtMapId = map.id
     }
 
-    val sky = argbToRgb(map.skyHorizonColorArgb)
+    val hud = simulation.hudState.value
+    val mapSky = argbToRgb(map.skyHorizonColorArgb)
+    val sky = if (hud.gameMode == com.example.strikeforce.model.GameMode.ZOMBIE) {
+      val eerie = argbToRgb(0xFF1F2B24L)
+      floatArrayOf(
+        mapSky[0] * 0.42f + eerie[0] * 0.58f,
+        mapSky[1] * 0.42f + eerie[1] * 0.58f,
+        mapSky[2] * 0.42f + eerie[2] * 0.58f,
+      )
+    } else {
+      mapSky
+    }
     GLES20.glClearColor(sky[0], sky[1], sky[2], 1f)
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
@@ -211,7 +222,6 @@ class TacticalGlRenderer(
     }
 
     // 2b. Render Articulated Soldiers (Bots + Remote LAN Players + Local Player in 3rd-Person View)
-    val hud = simulation.hudState.value
     soldierMesh.reset()
     buildSoldiersGeometry(hud)
     if (soldierMesh.vertexCount > 0) {
@@ -222,11 +232,14 @@ class TacticalGlRenderer(
       drawBuffer(soldierMesh.asBuffer(), soldierMesh.vertexCount)
     }
 
-    // 2c. Render Dropped Weapons on Ground
-    if (simulation.droppedWeapons.isNotEmpty()) {
+    // 2c. Render Dropped Weapons on Ground & Spinning Thrown Knives in Flight
+    if (simulation.droppedWeapons.isNotEmpty() || simulation.thrownKnives.isNotEmpty()) {
       droppedWeaponMesh.reset()
       for (dw in simulation.droppedWeapons) {
         CharacterAndWeaponMeshes.buildDroppedWeaponModel(droppedWeaponMesh, dw)
+      }
+      for (tk in simulation.thrownKnives) {
+        CharacterAndWeaponMeshes.buildThrownKnifeModel(droppedWeaponMesh, tk)
       }
       if (droppedWeaponMesh.vertexCount > 0) {
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureAtlas.weaponTexId)
@@ -238,7 +251,7 @@ class TacticalGlRenderer(
     }
 
     // 3. Render 3D First-Person Weapon Viewmodel with Per-Weapon & Knife Trick Animations
-    if (hud.playerAlive && !hud.isThirdPerson && !(hud.isScoped && hud.scopeZoom >= 2.5f)) {
+    if (hud.playerAlive && !hud.isKnockedOut && !hud.isThirdPerson && !(hud.isScoped && hud.scopeZoom >= 2.5f)) {
       GLES20.glClear(GLES20.GL_DEPTH_BUFFER_BIT)
       Matrix.perspectiveM(projMatrix, 0, 58f, aspect, 0.05f, 12f)
       Matrix.setIdentityM(modelMatrix, 0)
@@ -326,7 +339,7 @@ class TacticalGlRenderer(
     attackVariant: Int,
   ) {
     val bobAmp = when (weaponId) {
-      WeaponId.KNIFE, WeaponId.HE_GRENADE -> 0.015f
+      WeaponId.KNIFE, WeaponId.FISTS, WeaponId.HE_GRENADE -> 0.015f
       WeaponId.MP9, WeaponId.P90, WeaponId.GLOCK_18, WeaponId.USP_S -> 0.010f
       WeaponId.AWP, WeaponId.XM1014 -> 0.008f
       else -> 0.011f
@@ -354,13 +367,20 @@ class TacticalGlRenderer(
             pitch += -14f * e + 8f * sinArc
             yaw += 10f * sinArc
           }
-          KnifeModelType.KARAMBIT, KnifeModelType.TALON -> {
+          KnifeModelType.KARAMBIT, KnifeModelType.TALON, KnifeModelType.SKELETON -> {
             tx += -0.06f * sinArc + 0.03f * e
             ty += -0.20f * e + 0.045f * sinArc
             tz += 0.05f * e
             pitch += -12f * e
           }
-          KnifeModelType.M9_BAYONET -> {
+          KnifeModelType.FLIP -> {
+            tx += -0.05f * sinArc + 0.025f * e
+            ty += -0.21f * e + 0.05f * sinArc
+            tz += 0.04f * e
+            pitch += -14f * e
+            roll += -12f * sinArc
+          }
+          KnifeModelType.M9_BAYONET, KnifeModelType.BAYONET, KnifeModelType.HUNTSMAN -> {
             tx += -0.05f * sinArc
             ty += -0.24f * e + 0.055f * sinArc
             tz += 0.06f * e
@@ -402,6 +422,9 @@ class TacticalGlRenderer(
           ty += -0.21f * e + 0.06f * sinArc
           tz += 0.04f * e
         }
+        WeaponId.FISTS -> {
+          ty += -0.14f * e
+        }
       }
     }
 
@@ -409,6 +432,11 @@ class TacticalGlRenderer(
     if (fireP > 0f) {
       val fArc = sin(fireP * PI.toFloat())
       when (weaponId) {
+        WeaponId.FISTS -> {
+          // Punch motion handled symmetrically inside buildFistsViewModel
+          tz += -0.02f * fArc
+          ty += 0.01f * fArc
+        }
         WeaponId.KNIFE -> {
           val v = attackVariant % 3
           if (knifeModel == KnifeModelType.BUTTERFLY) {
@@ -417,11 +445,23 @@ class TacticalGlRenderer(
               1 -> { tx += 0.08f * fArc; ty += -0.02f * fArc; tz += -0.09f * fArc; pitch += -8f * fArc; yaw += -34f * fArc; roll += -38f * fArc }
               else -> { tx += -0.06f * fArc; ty += 0.03f * fArc; tz += -0.16f * fArc; pitch += 14f * fArc; yaw += 12f * fArc; roll += -18f * fArc }
             }
-          } else if (knifeModel == KnifeModelType.KARAMBIT || knifeModel == KnifeModelType.TALON) {
+          } else if (knifeModel == KnifeModelType.KARAMBIT || knifeModel == KnifeModelType.TALON || knifeModel == KnifeModelType.SKELETON) {
             when (v) {
               0 -> { tx += -0.12f * fArc; tz += -0.07f * fArc; yaw += 34f * fArc; roll += 52f * fArc }
               1 -> { tx += 0.08f * fArc; tz += -0.07f * fArc; yaw += -32f * fArc; roll += -48f * fArc }
               else -> { ty += -0.07f * fArc; tz += -0.13f * fArc; pitch += -28f * fArc; roll += 20f * fArc }
+            }
+          } else if (knifeModel == KnifeModelType.FLIP) {
+            when (v) {
+              0 -> { tx += -0.13f * fArc; ty += -0.03f * fArc; tz += -0.09f * fArc; yaw += 38f * fArc; roll += 44f * fArc }
+              1 -> { tx += 0.09f * fArc; ty += -0.02f * fArc; tz += -0.09f * fArc; yaw += -36f * fArc; roll += -40f * fArc }
+              else -> { tx += -0.04f * fArc; tz += -0.17f * fArc; pitch += 12f * fArc; roll += -24f * fArc }
+            }
+          } else if (knifeModel == KnifeModelType.HUNTSMAN || knifeModel == KnifeModelType.BAYONET) {
+            when (v) {
+              0 -> { tx += -0.11f * fArc; ty += -0.06f * fArc; tz += -0.10f * fArc; pitch += -18f * fArc; yaw += 26f * fArc; roll += 36f * fArc }
+              1 -> { tx += 0.08f * fArc; ty += -0.04f * fArc; tz += -0.10f * fArc; pitch += -12f * fArc; yaw += -30f * fArc; roll += -36f * fArc }
+              else -> { tz += -0.20f * fArc; pitch += -12f * fArc; roll += 16f * fArc }
             }
           } else {
             when (v) {
@@ -528,7 +568,7 @@ class TacticalGlRenderer(
       val smoothEnv = (env * (1.25f - 0.25f * env)).coerceIn(0f, 1f)
       when (weaponId) {
         WeaponId.KNIFE -> when (knifeModel) {
-          KnifeModelType.BUTTERFLY -> {
+          KnifeModelType.BUTTERFLY, KnifeModelType.SKELETON -> {
             tx += -0.105f * smoothEnv
             ty += 0.055f * smoothEnv
             tz += -0.055f * smoothEnv
@@ -538,7 +578,12 @@ class TacticalGlRenderer(
             ty += 0.050f * smoothEnv
             tz += -0.045f * smoothEnv
           }
-          KnifeModelType.M9_BAYONET, KnifeModelType.DEFAULT -> {
+          KnifeModelType.FLIP -> {
+            tx += -0.105f * smoothEnv
+            ty += 0.025f * smoothEnv
+            tz += -0.055f * smoothEnv
+          }
+          KnifeModelType.M9_BAYONET, KnifeModelType.BAYONET, KnifeModelType.HUNTSMAN, KnifeModelType.DEFAULT -> {
             tx += -0.090f * smoothEnv
             ty += 0.048f * smoothEnv
             tz += -0.050f * smoothEnv
@@ -563,6 +608,9 @@ class TacticalGlRenderer(
           tx += -0.080f * smoothEnv
           ty += 0.045f * smoothEnv
           tz += -0.035f * smoothEnv
+        }
+        WeaponId.FISTS -> {
+          ty += 0.02f * smoothEnv
         }
       }
     }
@@ -1039,6 +1087,10 @@ class TacticalGlRenderer(
         knifeModel = bot.knifeModel,
         ragdoll = bot.ragdoll,
         reloadProgress = botReloadProg,
+        hasBomb = bot.hasBomb,
+        isKnockedOut = bot.knockoutTimer > 0f,
+        isZombie = bot.isZombie,
+        isZombieBoss = bot.isZombieBoss,
       )
     }
 
@@ -1061,10 +1113,11 @@ class TacticalGlRenderer(
         inspectProgress = if (rp.alive) rp.inspectProgress else 0f,
         knifeModel = rp.knifeModel,
         ragdoll = rp.ragdoll,
+        isKnockedOut = rp.knockoutTimer > 0f,
       )
     }
 
-    // Local Player Soldier Model when in 3rd-Person View!
+    // Local Player Soldier Model (in 3rd-Person View when alive, OR articulated ragdoll corpse when dead!)
     if (hud.playerAlive && hud.isThirdPerson && !hud.isScoped) {
       CharacterAndWeaponMeshes.buildDetailedSoldier(
         mesh = soldierMesh,
@@ -1083,6 +1136,25 @@ class TacticalGlRenderer(
         inspectProgress = simulation.inspectAnimProgress(),
         knifeModel = hud.activeKnifeModel,
         reloadProgress = simulation.reloadProgress(),
+        hasBomb = hud.hasBomb,
+      )
+    } else if (!hud.playerAlive && simulation.playerRagdoll.active) {
+      CharacterAndWeaponMeshes.buildDetailedSoldier(
+        mesh = soldierMesh,
+        pos = simulation.playerCorpsePos,
+        yawDeg = simulation.playerCorpseYaw,
+        pitchDeg = simulation.playerCorpsePitch,
+        team = hud.playerTeam,
+        alive = false,
+        deathAnimProgress = simulation.playerDeathAnimProgress,
+        walkPhase = 0f,
+        crouching = simulation.playerCorpseCrouching,
+        hitFlash = simulation.damageFlashTimer > 0.16f,
+        weaponId = simulation.playerCorpseWeaponId,
+        primaryArgb = simulation.playerCorpsePrimaryArgb,
+        accentArgb = simulation.playerCorpseAccentArgb,
+        knifeModel = simulation.playerCorpseKnifeModel,
+        ragdoll = simulation.playerRagdoll,
       )
     }
   }

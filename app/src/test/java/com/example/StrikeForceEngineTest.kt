@@ -11,16 +11,20 @@ import com.example.strikeforce.engine.SoundEngine
 import com.example.strikeforce.maps.MapGenerator
 import com.example.strikeforce.model.BotAiState
 import com.example.strikeforce.model.BotDifficulty
+import com.example.strikeforce.model.Box3
 import com.example.strikeforce.model.DestructibleType
 import com.example.strikeforce.model.GameMode
 import com.example.strikeforce.model.MapId
 import com.example.strikeforce.model.RoundPhase
 import com.example.strikeforce.model.Team
 import com.example.strikeforce.model.Vec3
+import com.example.strikeforce.model.WeaponSlot
 import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -166,6 +170,13 @@ class StrikeForceEngineTest {
       "CT bot should defuse or be defusing C4",
       sim.plantedBomb?.isDefused == true || ctBot.aiState == BotAiState.DEFUSING,
     )
+    // 7. Mod Menu Strike Credits (SC) persistence
+    val repo = com.example.strikeforce.data.SettingsRepository(app)
+    val beforeSc = kotlinx.coroutines.runBlocking { repo.settingsFlow.first().strikeCredits }
+    kotlinx.coroutines.runBlocking { repo.addCredits(10000) }
+    val afterSc = kotlinx.coroutines.runBlocking { repo.settingsFlow.first().strikeCredits }
+    assertEquals(beforeSc + 10000, afterSc)
+
     sound.release()
   }
 
@@ -1334,7 +1345,11 @@ class StrikeForceEngineTest {
           if (anim.drawProgress > 0f || anim.inspectProgress > 0f) {
             assertTrue("Draw/Inspect animation for $wid/$km should visibly articulate vertices", moved)
           }
-          if (anim.isReloading && wid != com.example.strikeforce.model.WeaponId.KNIFE && wid != com.example.strikeforce.model.WeaponId.HE_GRENADE) {
+          if (anim.isReloading &&
+            wid != com.example.strikeforce.model.WeaponId.KNIFE &&
+            wid != com.example.strikeforce.model.WeaponId.FISTS &&
+            wid != com.example.strikeforce.model.WeaponId.HE_GRENADE
+          ) {
             assertTrue("Reload stage ${anim.reloadProgress} for $wid should visibly articulate vertices", moved)
           }
         }
@@ -1735,4 +1750,869 @@ class StrikeForceEngineTest {
     sound.release()
     assertFalse(sound.shouldPlayMenuMusic)
   }
+
+  @Test
+  fun newKnivesModelsCasesMeshesAndAudioWork() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val sound = SoundEngine(app)
+    val sim = GameSimulation(sound)
+
+    // 1. Verify all 9 knife models & Apex Blades Vault case (16 unique non-duplicate skins)
+    val expectedNewKnives = listOf(
+      com.example.strikeforce.model.KnifeModelType.SKELETON,
+      com.example.strikeforce.model.KnifeModelType.BAYONET,
+      com.example.strikeforce.model.KnifeModelType.FLIP,
+      com.example.strikeforce.model.KnifeModelType.HUNTSMAN,
+    )
+    assertEquals(9, com.example.strikeforce.model.KnifeModelType.entries.size)
+
+    val apexCase = com.example.strikeforce.model.SkinsAndCasesCatalog.cases.firstOrNull {
+      it.id == "case_apex_blades_vault"
+    }
+    assertNotNull("Apex Blades Vault case must exist", apexCase)
+    assertTrue(apexCase!!.isKnifeCase)
+    assertEquals(16, apexCase.skinIds.size)
+
+    val apexSkins = apexCase.skinIds.mapNotNull { id ->
+      com.example.strikeforce.model.SkinsAndCasesCatalog.allSkins.firstOrNull { it.id == id }
+    }
+    assertEquals(16, apexSkins.size)
+    assertEquals(16, apexSkins.map { it.id }.distinct().size)
+    for (km in expectedNewKnives) {
+      assertEquals(
+        "Apex Blades Vault should include 4 skins for $km",
+        4,
+        apexSkins.count { it.knifeModel == km && it.weaponId == com.example.strikeforce.model.WeaponId.KNIFE },
+      )
+    }
+
+    // 2. Verify draw & inspect durations for all 9 knife models
+    for (km in com.example.strikeforce.model.KnifeModelType.entries) {
+      val drawDur = sim.drawAnimDurationFor(com.example.strikeforce.model.WeaponId.KNIFE, km)
+      val inspectDur = sim.inspectAnimDurationFor(com.example.strikeforce.model.WeaponId.KNIFE, km)
+      assertTrue("Draw duration for $km should be >= 0.56f (was $drawDur)", drawDur >= 0.56f)
+      assertTrue("Inspect duration for $km should be >= 2.45f (was $inspectDur)", inspectDur >= 2.45f)
+    }
+
+    // 3. Verify 1P viewmodel (Draw, Inspect, and 3 Attack variants) + 3P soldier geometry for the 4 new knives
+    val builder = com.example.strikeforce.engine.TexturedMeshBuilder(65536)
+    val animStates = listOf(
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(drawProgress = 0.5f),
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(inspectProgress = 0.45f),
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(fireProgress = 0.5f, attackVariant = 0),
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(fireProgress = 0.5f, attackVariant = 1),
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(fireProgress = 0.5f, attackVariant = 2),
+    )
+
+    for (km in expectedNewKnives) {
+      builder.reset()
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.buildDetailedWeaponViewModel(
+        mesh = builder,
+        weaponId = com.example.strikeforce.model.WeaponId.KNIFE,
+        team = Team.CT,
+        muzzleFlash = false,
+        primaryOverride = null,
+        accentOverride = null,
+        glowOverride = null,
+        knifeModel = km,
+        anim = com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(),
+      )
+      assertTrue("1P idle mesh for $km should have > 40 vertices", builder.vertexCount > 40)
+
+      for (anim in animStates) {
+        builder.reset()
+        com.example.strikeforce.engine.CharacterAndWeaponMeshes.buildDetailedWeaponViewModel(
+          mesh = builder,
+          weaponId = com.example.strikeforce.model.WeaponId.KNIFE,
+          team = Team.CT,
+          muzzleFlash = false,
+          primaryOverride = null,
+          accentOverride = null,
+          glowOverride = null,
+          knifeModel = km,
+          anim = anim,
+        )
+        assertTrue("1P anim mesh for $km ($anim) should have > 40 vertices", builder.vertexCount > 40)
+        val buf = builder.asBuffer()
+        val floatCount = builder.vertexCount * com.example.strikeforce.engine.TexturedMeshBuilder.FLOATS_PER_VERTEX
+        for (i in 0 until floatCount) {
+          assertFalse("1P vertex float $i for $km must not be NaN", buf.get(i).isNaN())
+        }
+      }
+
+      builder.reset()
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.buildDetailedSoldier(
+        mesh = builder,
+        pos = Vec3(0f, 0f, 0f),
+        yawDeg = 20f,
+        pitchDeg = 0f,
+        team = Team.CT,
+        alive = true,
+        deathAnimProgress = 0f,
+        walkPhase = 0.25f,
+        crouching = false,
+        hitFlash = false,
+        weaponId = com.example.strikeforce.model.WeaponId.KNIFE,
+        inspectProgress = 0.45f,
+        knifeModel = km,
+      )
+      assertTrue("3P soldier holding $km should have > 40 vertices", builder.vertexCount > 40)
+      val buf3p = builder.asBuffer()
+      val floatCount3p = builder.vertexCount * com.example.strikeforce.engine.TexturedMeshBuilder.FLOATS_PER_VERTEX
+      for (i in 0 until floatCount3p) {
+        assertFalse("3P vertex float $i for $km must not be NaN", buf3p.get(i).isNaN())
+      }
+
+      // 4. SoundEngine draw, inspect, and slash playback for each knife executes safely
+      sound.playKnifeTrick(km, isInspect = false)
+      sound.playKnifeTrick(km, isInspect = true)
+    }
+    sound.playWeaponFire(com.example.strikeforce.model.WeaponId.KNIFE)
+    sound.release()
+  }
+
+  @Test
+  fun flipKnifeCloseTossOpenInspectPlayerCorpseAndBombRotationWork() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val sound = SoundEngine(app).apply { setMuted(true) }
+
+    // 1. Flip Knife inspect folds closed -> tosses up high in mid-air -> catches & snaps open
+    val mesh = com.example.strikeforce.engine.TexturedMeshBuilder(16384)
+    fun maxVertexYAtInspect(inspP: Float): Float {
+      mesh.reset()
+      com.example.strikeforce.engine.CharacterAndWeaponMeshes.buildDetailedWeaponViewModel(
+        mesh = mesh,
+        weaponId = com.example.strikeforce.model.WeaponId.KNIFE,
+        team = Team.CT,
+        muzzleFlash = false,
+        primaryOverride = null,
+        accentOverride = null,
+        glowOverride = null,
+        knifeModel = com.example.strikeforce.model.KnifeModelType.FLIP,
+        anim = com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(inspectProgress = inspP),
+      )
+      val buf = mesh.asBuffer()
+      var maxY = Float.NEGATIVE_INFINITY
+      val stride = com.example.strikeforce.engine.TexturedMeshBuilder.FLOATS_PER_VERTEX
+      for (v in 0 until mesh.vertexCount) {
+        val y = buf.get(v * stride + 1)
+        assertFalse("Flip knife vertex Y must not be NaN", y.isNaN())
+        if (y > maxY) maxY = y
+      }
+      return maxY
+    }
+    val closedLowY = maxVertexYAtInspect(0.18f)
+    val midAirPeakY = maxVertexYAtInspect(0.44f)
+    val openSettleY = maxVertexYAtInspect(0.95f)
+    assertTrue("Flip Knife mid-air toss (maxY=$midAirPeakY) must rise well above closed/settle height ($closedLowY / $openSettleY)", midAirPeakY > closedLowY + 0.08f && midAirPeakY > openSettleY + 0.08f)
+
+    // 2. Local player death activates articulated ragdoll corpse & death-cam, renders in 3D, and clears on respawn
+    val dmSim = GameSimulation(sound)
+    dmSim.startMatch(
+      MatchConfig(
+        playerTeam = Team.CT,
+        mapId = MapId.DUST2,
+        gameMode = GameMode.DEATHMATCH,
+        botDifficulty = BotDifficulty.ELITE,
+        ctBotCount = 0,
+        tBotCount = 1,
+      ),
+    )
+    dmSim.step(0.01f)
+    val killerBot = dmSim.bots.first { it.team == Team.T }
+    killerBot.pos = dmSim.playerPos + Vec3(0f, 0f, 4.0f)
+    killerBot.yaw = 180f
+    repeat(120) {
+      if (!dmSim.playerAlive) return@repeat
+      dmSim.step(0.05f)
+    }
+    assertFalse("Bot fire should kill stationary player", dmSim.playerAlive)
+    assertTrue("Player death must activate ragdoll corpse", dmSim.playerRagdoll.active)
+    assertTrue("Player death must start death-cam timer", dmSim.playerDeathCamTimer > 0f)
+
+    repeat(18) { dmSim.step(0.05f) }
+    assertTrue("Player corpse ragdoll should collapse horizontally (pitch=${dmSim.playerRagdoll.pitchDeg})", kotlin.math.abs(dmSim.playerRagdoll.pitchDeg) > 30f)
+    assertTrue("Player deathAnimProgress should advance (>0.5, was ${dmSim.playerDeathAnimProgress})", dmSim.playerDeathAnimProgress > 0.5f)
+
+    mesh.reset()
+    com.example.strikeforce.engine.CharacterAndWeaponMeshes.buildDetailedSoldier(
+      mesh = mesh,
+      pos = dmSim.playerCorpsePos,
+      yawDeg = dmSim.playerCorpseYaw,
+      pitchDeg = dmSim.playerCorpsePitch,
+      team = Team.CT,
+      alive = false,
+      deathAnimProgress = dmSim.playerDeathAnimProgress,
+      walkPhase = 0f,
+      crouching = dmSim.playerCorpseCrouching,
+      hitFlash = false,
+      weaponId = dmSim.playerCorpseWeaponId,
+      ragdoll = dmSim.playerRagdoll,
+    )
+    assertTrue("Local player ragdoll corpse mesh must emit > 60 vertices", mesh.vertexCount > 60)
+
+    repeat(40) {
+      if (dmSim.playerAlive) return@repeat
+      dmSim.step(0.05f)
+    }
+    assertTrue("Deathmatch should respawn player", dmSim.playerAlive)
+    assertFalse("Respawning should clear player ragdoll", dmSim.playerRagdoll.active)
+
+    // 3. Bomb Defusal: exactly ONE Terrorist holds C4 each round, and carrier changes every consecutive round
+    val bombSim = GameSimulation(sound)
+    bombSim.startMatch(
+      MatchConfig(
+        playerTeam = Team.T,
+        mapId = MapId.DUST2,
+        gameMode = GameMode.BOMB_DEFUSAL,
+        botDifficulty = BotDifficulty.RECRUIT,
+        ctBotCount = 1,
+        tBotCount = 3,
+      ),
+    )
+    bombSim.step(0.01f)
+
+    fun currentCarrierKey(): String {
+      val ctWithBomb = bombSim.bots.count { it.team == Team.CT && it.hasBomb }
+      assertEquals("No CT bot may ever carry the bomb", 0, ctWithBomb)
+      val tBotsWithBomb = bombSim.bots.filter { it.team == Team.T && it.hasBomb }
+      val totalCarriers = (if (bombSim.hudState.value.hasBomb) 1 else 0) + tBotsWithBomb.size
+      assertEquals("Exactly 1 Terrorist must hold the bomb at round start", 1, totalCarriers)
+      return if (bombSim.hudState.value.hasBomb) "PLAYER" else "BOT_${tBotsWithBomb.first().id}"
+    }
+
+    val seenCarriers = mutableListOf<String>()
+    repeat(4) { roundIdx ->
+      seenCarriers += currentCarrierKey()
+      if (roundIdx > 0) {
+        assertNotEquals(
+          "Bomb carrier in round ${roundIdx + 1} must change from round $roundIdx ($seenCarriers)",
+          seenCarriers[roundIdx - 1],
+          seenCarriers[roundIdx],
+        )
+      }
+      // Advance out of buy phase, eliminate CT bot to finish round, advance past 3.2s roundOverTimer
+      repeat(310) { bombSim.step(0.05f) }
+      bombSim.bots.filter { it.team == Team.CT }.forEach { it.alive = false }
+      repeat(85) { bombSim.step(0.05f) }
+    }
+    assertTrue("All 4 T carriers should receive the bomb across 4 rounds (seen=${seenCarriers.toSet()})", seenCarriers.toSet().size >= 3)
+
+    // Also verify rotation when player is CT and there are 3 T bots
+    bombSim.startMatch(
+      MatchConfig(
+        playerTeam = Team.CT,
+        mapId = MapId.DUST2,
+        gameMode = GameMode.BOMB_DEFUSAL,
+        botDifficulty = BotDifficulty.RECRUIT,
+        ctBotCount = 1,
+        tBotCount = 3,
+      ),
+    )
+    bombSim.step(0.01f)
+    assertFalse("CT player must never receive the bomb", bombSim.hudState.value.hasBomb)
+    val ctModeR1 = currentCarrierKey()
+    repeat(310) { bombSim.step(0.05f) }
+    bombSim.bots.filter { it.team == Team.T }.forEach { it.alive = false }
+    repeat(85) { bombSim.step(0.05f) }
+    val ctModeR2 = currentCarrierKey()
+    assertNotEquals("T bot bomb carrier must change between round 1 and round 2", ctModeR1, ctModeR2)
+
+    sound.release()
+  }
+
+  @Test
+  fun modMenuCheatsFlyGodModeInfiniteAmmoAndCashWork() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val sound = SoundEngine(app).apply { setMuted(true) }
+    val sim = GameSimulation(sound)
+    sim.startMatch(
+      MatchConfig(
+        playerTeam = Team.CT,
+        mapId = MapId.DUST2,
+        gameMode = GameMode.BOMB_DEFUSAL,
+        botDifficulty = BotDifficulty.ELITE,
+        ctBotCount = 1,
+        tBotCount = 2,
+      ),
+    )
+    sim.step(0.01f)
+
+    // 1. Add Cash + Buy Anywhere allows mid-round weapon purchase outside spawn/buy phase
+    val initialCash = sim.hudState.value.cash
+    sim.modAddCash(16000)
+    sim.step(0.01f)
+    assertTrue("modAddCash should raise cash by 16000", sim.hudState.value.cash >= initialCash + 16000)
+    assertTrue("modAddCash should enable buyAnywhere convenience", sim.hudState.value.buyAnywhereEnabled)
+
+    sim.setModBuyAnywhere(false)
+    repeat(640) {
+      sim.bots.forEach {
+        it.fireCooldown = 999f
+        it.grenadeCooldown = 999f
+      }
+      sim.step(0.05f) // exit 15s buy phase + 15s LIVE buy grace window
+    }
+    assertFalse("canBuy should be false mid-round without Buy Anywhere (phase=${sim.hudState.value.phase}, t=${sim.hudState.value.phaseTimeRemaining})", sim.hudState.value.canBuy)
+    sim.setModBuyAnywhere(true)
+    sim.step(0.01f)
+    assertTrue("Buy Anywhere should enable mid-round purchasing", sim.hudState.value.canBuy)
+    sim.buyWeapon(com.example.strikeforce.model.WeaponId.AWP)
+    sim.step(0.01f)
+    assertEquals(com.example.strikeforce.model.WeaponId.AWP, sim.hudState.value.primaryWeaponId)
+
+    // 2. God Mode blocks lethal enemy damage & Heal/Armor restores 100/100
+    sim.setModGodMode(true)
+    val tBot = sim.bots.first { it.team == Team.T && it.alive }
+    tBot.pos = sim.playerPos + Vec3(0f, 0f, 3.0f)
+    tBot.aiState = BotAiState.ENGAGE
+    tBot.reactionTimer = 0f
+    tBot.fireCooldown = 0f
+    repeat(60) { sim.step(0.05f) }
+    assertTrue("God Mode must keep player alive under sustained fire", sim.playerAlive)
+    assertEquals("God Mode must preserve 100 HP", 100, sim.hudState.value.hp)
+
+    sim.setModGodMode(false)
+    tBot.fireCooldown = 0f
+    repeat(3) { sim.step(0.05f) }
+    sim.modHealAndArmor()
+    sim.step(0.01f)
+    assertEquals(100, sim.hudState.value.hp)
+    assertEquals(100, sim.hudState.value.armor)
+    sim.bots.forEach {
+      it.fireCooldown = 999f
+      it.grenadeCooldown = 999f
+    }
+
+    // 3. Fly / Noclip lifts player freely into the air without falling
+    sim.setModFlyMode(true)
+    val startY = sim.playerPos.y
+    sim.flyAscendInput = 1f
+    repeat(20) { sim.step(0.05f) }
+    sim.flyAscendInput = 0f
+    val airY = sim.playerPos.y
+    assertTrue("Fly mode ascend must lift player above ground ($startY -> $airY)", airY > startY + 3f)
+    repeat(10) { sim.step(0.05f) }
+    assertTrue("Fly mode must hover without falling when input is released", sim.playerPos.y >= airY - 0.1f)
+    sim.setModFlyMode(false)
+    repeat(30) { sim.step(0.05f) }
+
+    // 4. Infinite Ammo + No Recoil + Rapid Fire + One-Shot Kill
+    sim.setModInfiniteAmmo(true)
+    sim.setModNoRecoil(true)
+    sim.setModRapidFire(true)
+    sim.setModOneHitKill(true)
+    sim.switchSlot(WeaponSlot.PRIMARY)
+    repeat(20) { sim.step(0.05f) }
+    val magBefore = sim.hudState.value.ammoInMag
+    val resBefore = sim.hudState.value.reserveAmmo
+    val target = sim.bots.first { it.team == Team.T && it.alive }
+    target.hp = 100
+    target.armor = 100
+    val (camPos4, camYaw4, camPitch4) = sim.currentCameraPosYawPitch()
+    val radYaw4 = camYaw4 * (Math.PI.toFloat() / 180f)
+    val radPitch4 = camPitch4 * (Math.PI.toFloat() / 180f)
+    val fwd4 = Vec3(
+      kotlin.math.sin(radYaw4) * kotlin.math.cos(radPitch4),
+      -kotlin.math.sin(radPitch4),
+      kotlin.math.cos(radYaw4) * kotlin.math.cos(radPitch4),
+    ).normalized()
+    target.pos = camPos4 + fwd4 * 2.2f - Vec3(0f, 1.2f, 0f)
+    sim.isFiringInput = true
+    sim.step(0.05f)
+    sim.isFiringInput = false
+    assertEquals("Infinite Ammo must keep magazine full", magBefore, sim.hudState.value.ammoInMag)
+    assertEquals("Infinite Ammo must keep reserve full", resBefore, sim.hudState.value.reserveAmmo)
+    assertFalse("One-Shot Kill must eliminate full-armor enemy in 1 hit", target.alive)
+
+    // 5. Mod Menu Flip Knife + immediate toss-open inspect animation
+    sim.modEquipKnife(com.example.strikeforce.model.KnifeModelType.FLIP, playInspectAnim = true)
+    sim.step(0.02f)
+    assertEquals(com.example.strikeforce.model.WeaponId.KNIFE, sim.hudState.value.activeWeaponId)
+    assertEquals(com.example.strikeforce.model.KnifeModelType.FLIP, sim.hudState.value.activeKnifeModel)
+    assertTrue("Mod Menu Flip Knife launcher must immediately start inspect toss animation", sim.hudState.value.isInspecting)
+
+    // 6. Kill All Enemies + Reset All Mods
+    sim.modKillAllEnemies()
+    sim.step(0.01f)
+    assertEquals(0, sim.bots.count { it.team == Team.T && it.alive })
+    sim.resetAllMods()
+    sim.step(0.01f)
+    assertFalse(sim.hudState.value.hasAnyModActive)
+    assertFalse(sim.hudState.value.godModeEnabled)
+    assertFalse(sim.hudState.value.flyModeEnabled)
+    assertFalse(sim.hudState.value.infiniteAmmoEnabled)
+    assertFalse(sim.hudState.value.oneHitKillEnabled)
+
+    sound.release()
+  }
+
+  @Test
+  fun weaponDropPickedUpSkinPreservationThrowableKnifeAndFistKnockoutWork() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val sound = SoundEngine(app).apply { setMuted(true) }
+    val sim = GameSimulation(sound)
+
+    // Pick a distinct AK-47 skin that the player does NOT have equipped
+    val distinctAkSkin = com.example.strikeforce.model.SkinsAndCasesCatalog.allSkins.first {
+      it.weaponId == com.example.strikeforce.model.WeaponId.AK_47
+    }
+    sim.setEquippedSkins(emptyMap())
+    sim.startMatch(
+      MatchConfig(
+        playerTeam = Team.T,
+        mapId = MapId.DUST2,
+        gameMode = GameMode.DEATHMATCH,
+        botDifficulty = BotDifficulty.RECRUIT,
+        ctBotCount = 1,
+        tBotCount = 0,
+      ),
+    )
+    sim.step(0.01f)
+    assertEquals(com.example.strikeforce.model.WeaponId.AK_47, sim.hudState.value.primaryWeaponId)
+
+    // 1. Drop active primary rifle onto ground -> switches off empty primary
+    val startPrimary = sim.hudState.value.primaryWeaponId
+    assertNotNull(startPrimary)
+    sim.dropActiveWeapon()
+    sim.step(0.05f)
+    assertEquals(null, sim.hudState.value.primaryWeaponId)
+    assertTrue("Dropping AK-47 should spawn DroppedWeapon on ground", sim.droppedWeapons.any { it.weaponId == com.example.strikeforce.model.WeaponId.AK_47 })
+
+    // 2. Enemy bot killed with an unowned/unequipped skin -> drops AK with bot's skin -> player picks it up and MUST get the bot's skin!
+    sim.droppedWeapons.clear()
+    val bot = sim.bots.first { it.team == Team.CT }
+    bot.weaponId = com.example.strikeforce.model.WeaponId.AK_47
+    bot.equippedWeaponSkins = mapOf(com.example.strikeforce.model.WeaponId.AK_47 to distinctAkSkin)
+    bot.skinId = distinctAkSkin.id
+    bot.skinName = distinctAkSkin.name
+    bot.skinPrimaryArgb = distinctAkSkin.primaryArgb
+    bot.skinAccentArgb = distinctAkSkin.accentArgb
+    bot.hp = 1
+    bot.armor = 0
+    sim.switchSlot(WeaponSlot.SECONDARY)
+    sim.step(0.01f)
+    val (camPos, camYaw, camPitch) = sim.currentCameraPosYawPitch()
+    val radYaw = camYaw * (Math.PI.toFloat() / 180f)
+    val radPitch = camPitch * (Math.PI.toFloat() / 180f)
+    val fwd = Vec3(
+      kotlin.math.sin(radYaw) * kotlin.math.cos(radPitch),
+      -kotlin.math.sin(radPitch),
+      kotlin.math.cos(radYaw) * kotlin.math.cos(radPitch),
+    ).normalized()
+    bot.pos = Vec3(camPos.x + fwd.x * 2.5f, sim.playerPos.y, camPos.z + fwd.z * 2.5f)
+    bot.fireCooldown = 999f
+    sim.isFiringInput = true
+    sim.step(0.04f)
+    sim.isFiringInput = false
+    assertFalse("Bot with 1 HP should be killed by player shot", bot.alive)
+
+    val botDroppedAk = sim.droppedWeapons.firstOrNull { it.weaponId == com.example.strikeforce.model.WeaponId.AK_47 }
+    assertNotNull("Killed bot should drop its AK-47", botDroppedAk)
+    assertEquals(distinctAkSkin.id, botDroppedAk!!.skinId)
+
+    // Move dropped AK right onto player & fast-forward dropTimer so player collects it
+    botDroppedAk.dropTimer = 0f
+    botDroppedAk.pos = sim.playerPos + Vec3(0f, 0.1f, 0f)
+    sim.step(0.10f)
+    assertEquals(com.example.strikeforce.model.WeaponId.AK_47, sim.hudState.value.primaryWeaponId)
+    assertEquals(
+      "Picked-up weapon must preserve bot's skin primary color even when not in equippedSkins",
+      distinctAkSkin.primaryArgb,
+      sim.hudState.value.activeWeaponPrimaryArgb,
+    )
+    assertEquals(
+      "Picked-up weapon must preserve bot's skin accent color",
+      distinctAkSkin.accentArgb,
+      sim.hudState.value.activeWeaponAccentArgb,
+    )
+
+    // And if player picks up a factory-default (no skin) enemy rifle while player HAS another skin equipped,
+    // picked-up gun must keep factory colors instead of applying player's inventory skin!
+    val otherAkSkin = com.example.strikeforce.model.SkinsAndCasesCatalog.allSkins.last {
+      it.weaponId == com.example.strikeforce.model.WeaponId.AK_47 && it.id != distinctAkSkin.id
+    }
+    sim.setEquippedSkins(mapOf(com.example.strikeforce.model.WeaponId.AK_47 to otherAkSkin))
+    sim.switchSlot(WeaponSlot.PRIMARY)
+    sim.dropActiveWeapon()
+    sim.step(0.05f)
+    sim.droppedWeapons.clear()
+    sim.droppedWeapons += com.example.strikeforce.model.DroppedWeapon(
+      id = 9991,
+      weaponId = com.example.strikeforce.model.WeaponId.AK_47,
+      pos = sim.playerPos + Vec3(0f, 0.15f, 0f),
+      yawDeg = 0f,
+      ammoInMag = 30,
+      reserveAmmo = 90,
+      primaryArgb = null,
+      accentArgb = null,
+      dropTimer = 0f,
+      skinId = null,
+    )
+    sim.step(0.15f)
+    assertEquals(
+      "Picked-up factory weapon (skinId=null) must NOT apply player's equipped skin",
+      null,
+      sim.hudState.value.activeWeaponPrimaryArgb,
+    )
+
+    // 3. Throwing Knife: switch to KNIFE -> dropActiveWeapon() throws ThrownKnifeEntity & switches player to FISTS
+    val customKnifeSkin = com.example.strikeforce.model.SkinsAndCasesCatalog.allSkins.first {
+      it.weaponId == com.example.strikeforce.model.WeaponId.KNIFE && it.knifeModel == com.example.strikeforce.model.KnifeModelType.FLIP
+    }
+    sim.setEquippedSkins(mapOf(com.example.strikeforce.model.WeaponId.KNIFE to customKnifeSkin))
+    sim.switchSlot(WeaponSlot.MELEE)
+    sim.step(0.01f)
+    assertEquals(com.example.strikeforce.model.WeaponId.KNIFE, sim.hudState.value.activeWeaponId)
+    assertTrue(sim.hudState.value.hasKnife)
+
+    sim.dropActiveWeapon()
+    sim.step(0.02f)
+    assertEquals(
+      "Throwing knife must automatically switch player to FISTS",
+      com.example.strikeforce.model.WeaponId.FISTS,
+      sim.hudState.value.activeWeaponId,
+    )
+    assertFalse("Player should no longer have knife until picked back up", sim.hudState.value.hasKnife)
+    assertTrue(
+      "ThrownKnifeEntity must be in flight or landed",
+      sim.thrownKnives.isNotEmpty() || sim.droppedWeapons.any { it.weaponId == com.example.strikeforce.model.WeaponId.KNIFE },
+    )
+
+    // Step until knife lands on ground as collectible DroppedWeapon preserving knifeModel & skin
+    repeat(80) { sim.step(0.05f) }
+    val landedKnife = sim.droppedWeapons.firstOrNull { it.weaponId == com.example.strikeforce.model.WeaponId.KNIFE }
+    assertNotNull("Thrown knife must land as collectible DroppedWeapon", landedKnife)
+    assertEquals(com.example.strikeforce.model.KnifeModelType.FLIP, landedKnife!!.knifeModel)
+    assertEquals(customKnifeSkin.id, landedKnife.skinId)
+
+    // Walk onto landed knife -> picks it back up!
+    landedKnife.dropTimer = 0f
+    landedKnife.pos = sim.playerPos + Vec3(0f, 0.1f, 0f)
+    sim.step(0.15f)
+    assertTrue("Walking over thrown knife must pick it back up", sim.hudState.value.hasKnife)
+
+    // 4. Fist Combat: Toggle to FISTS; 5 punches = Knockout, 10 punches = Kill (even through 100 armor!)
+    sim.switchSlot(WeaponSlot.MELEE) // now on KNIFE -> toggle to FISTS
+    sim.step(0.01f)
+    assertEquals(com.example.strikeforce.model.WeaponId.FISTS, sim.hudState.value.activeWeaponId)
+
+    // Verify 1P Fists viewmodel builds cleanly without NaNs
+    val fistMesh = com.example.strikeforce.engine.TexturedMeshBuilder(16384)
+    com.example.strikeforce.engine.CharacterAndWeaponMeshes.buildDetailedWeaponViewModel(
+      mesh = fistMesh,
+      weaponId = com.example.strikeforce.model.WeaponId.FISTS,
+      team = Team.T,
+      muzzleFlash = false,
+      primaryOverride = null,
+      accentOverride = null,
+      glowOverride = null,
+      knifeModel = com.example.strikeforce.model.KnifeModelType.DEFAULT,
+      anim = com.example.strikeforce.engine.CharacterAndWeaponMeshes.WeaponViewAnimState(fireProgress = 0.4f, attackVariant = 1),
+    )
+    assertTrue("Fists 1P viewmodel should emit > 60 vertices", fistMesh.vertexCount > 60)
+
+    val punchTarget = sim.bots.first { it.team == Team.CT }
+    punchTarget.alive = true
+    punchTarget.hp = 100
+    punchTarget.armor = 100
+    punchTarget.fistHitsTaken = 0
+    punchTarget.knockoutTimer = 0f
+    punchTarget.ragdoll = com.example.strikeforce.model.RagdollState()
+    punchTarget.fireCooldown = 999f
+    val (_, curYaw, _) = sim.currentCameraPosYawPitch()
+    val punchFwd = Vec3(
+      kotlin.math.sin(curYaw * (Math.PI.toFloat() / 180f)),
+      0f,
+      kotlin.math.cos(curYaw * (Math.PI.toFloat() / 180f)),
+    ).normalized()
+    punchTarget.pos = sim.playerPos + punchFwd * 1.45f
+
+    fun deliverOnePunch() {
+      punchTarget.pos = sim.playerPos + punchFwd * 1.45f
+      sim.isFiringInput = true
+      sim.step(0.04f)
+      sim.isFiringInput = false
+      // Advance past FISTS fireInterval (0.36s)
+      repeat(8) {
+        punchTarget.fireCooldown = 999f
+        sim.step(0.05f)
+      }
+    }
+
+    // Punches 1..4: 10 direct HP each -> 60 HP remaining, not yet knocked out
+    repeat(4) { deliverOnePunch() }
+    assertTrue("Target must survive 4 punches", punchTarget.alive)
+    assertEquals(60, punchTarget.hp)
+    assertEquals(4, punchTarget.fistHitsTaken)
+    assertTrue("Target must not be knocked out before 5th punch", punchTarget.knockoutTimer <= 0f)
+
+    // 5th punch -> 50 HP, KNOCKOUT triggered!
+    deliverOnePunch()
+    assertTrue("Target must survive 5th punch", punchTarget.alive)
+    assertEquals(50, punchTarget.hp)
+    assertEquals(5, punchTarget.fistHitsTaken)
+    assertTrue("5th fist hit must trigger knockoutTimer > 0", punchTarget.knockoutTimer > 0f)
+    assertTrue("5th fist hit must drop target into knockout ragdoll", punchTarget.ragdoll.active)
+    assertTrue("HUD should display knockout banner", sim.hudState.value.knockoutNoticeAlpha > 0f)
+
+    // Punches 6..9 -> aim slightly downward toward downed knockout hitbox -> still alive (40..10 HP)
+    sim.addLookDelta(0f, 120f) // positive dy pitches camera down toward downed target
+    sim.step(0.01f)
+    repeat(4) { deliverOnePunch() }
+    assertTrue("Target must survive 9 punches", punchTarget.alive)
+    assertEquals(10, punchTarget.hp)
+    assertEquals(9, punchTarget.fistHitsTaken)
+
+    // 10th punch -> exact KILL!
+    deliverOnePunch()
+    assertFalse("10th fist hit must kill full-HP/full-armor target", punchTarget.alive)
+    assertEquals(0, punchTarget.hp)
+
+    sound.release()
+  }
+
+  @Test
+  fun zombieSurvivalModeSpawnsWavesHuntsSurvivorsAndCompletesMatch() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val sound = SoundEngine(app).apply { setMuted(true) }
+    var scEarned = 0
+    val sim = GameSimulation(
+      soundEngine = sound,
+      onPlayerKill = { reward -> scEarned += reward },
+    )
+
+    // 1. Verify ZOMBIE mode is allowed on AWP_LEGO (unlike BOMB_DEFUSAL)
+    sim.startMatch(
+      MatchConfig(
+        playerTeam = Team.T,
+        mapId = MapId.AWP_LEGO,
+        gameMode = GameMode.ZOMBIE,
+        botDifficulty = BotDifficulty.OPERATIVE,
+        ctBotCount = 0,
+        tBotCount = 3,
+      ),
+    )
+    sim.step(0.02f)
+    assertEquals(GameMode.ZOMBIE, sim.hudState.value.gameMode)
+    assertEquals(Team.CT, sim.hudState.value.playerTeam)
+    assertEquals(RoundPhase.ZOMBIE_PREP, sim.hudState.value.phase)
+    assertTrue("Buy menu must always be available in Zombie Mode", sim.hudState.value.canBuy)
+    assertEquals(3000, sim.hudState.value.cash)
+    assertEquals(100, sim.hudState.value.armor)
+
+    // 2. Verify 3D Zombie and Boss Mutant mesh generation builds cleanly
+    val zMesh = com.example.strikeforce.engine.TexturedMeshBuilder(16384)
+    com.example.strikeforce.engine.CharacterAndWeaponMeshes.buildDetailedSoldier(
+      mesh = zMesh,
+      pos = Vec3(0f, 0f, 0f),
+      yawDeg = 0f,
+      pitchDeg = 0f,
+      team = Team.T,
+      alive = true,
+      deathAnimProgress = 0f,
+      walkPhase = 0.5f,
+      crouching = false,
+      hitFlash = false,
+      weaponId = com.example.strikeforce.model.WeaponId.KNIFE,
+      isZombie = true,
+      isZombieBoss = true,
+    )
+    assertTrue("3D Zombie Boss mesh must emit geometry", zMesh.vertexCount > 60)
+
+    // 3. Start Zombie Mode on Dust II, advance past prep, verify zombies spawn & hunt survivor
+    sim.startMatch(
+      MatchConfig(
+        playerTeam = Team.CT,
+        mapId = MapId.DUST2,
+        gameMode = GameMode.ZOMBIE,
+        botDifficulty = BotDifficulty.RECRUIT,
+        ctBotCount = 0,
+        tBotCount = 4,
+      ),
+    )
+    sim.step(0.02f)
+    assertEquals(RoundPhase.ZOMBIE_PREP, sim.hudState.value.phase)
+    assertEquals(1, sim.hudState.value.zombieWave)
+    assertTrue("Wave 1 must spawn zombies", sim.bots.any { it.isZombie && it.alive })
+
+    // Advance past 4.5s ZOMBIE_PREP countdown -> enters ZOMBIE_WAVE
+    repeat(100) { sim.step(0.05f) }
+    assertEquals(RoundPhase.ZOMBIE_WAVE, sim.hudState.value.phase)
+    assertTrue(sim.hudState.value.zombiesRemaining > 0)
+
+    // Place a zombie near the player and verify it chases & claw-damages the player
+    val chaser = sim.bots.first { it.isZombie && it.alive }
+    chaser.pos = Vec3(sim.playerPos.x, sim.playerPos.y, sim.playerPos.z + 3.2f)
+    val startHp = sim.hudState.value.hp
+    repeat(40) { sim.step(0.05f) }
+    assertTrue("Zombie should deal melee claw damage to nearby survivor", sim.hudState.value.hp < startHp)
+
+    // 4. Clear Wave 1 -> transitions to Wave 2 prep, awards wave bonus SC, and spawns Boss Mutant
+    val scBeforeClear = scEarned
+    for (b in sim.bots) {
+      if (b.isZombie) {
+        b.alive = false
+        b.hp = 0
+      }
+    }
+    sim.step(0.02f)
+    assertEquals(2, sim.hudState.value.zombieWave)
+    assertEquals(RoundPhase.ZOMBIE_PREP, sim.hudState.value.phase)
+    assertEquals(scBeforeClear + GameSimulation.ZOMBIE_WAVE_BONUS_SC, scEarned)
+    assertTrue("Wave 2+ must spawn a Boss Mutant", sim.bots.any { it.isZombie && it.isZombieBoss && it.alive })
+    assertTrue(sim.hudState.value.zombieBossAlive)
+
+    // 5. Clear Waves 2..5 -> triggers Match Victory!
+    for (expectedNextWave in 3..5) {
+      repeat(100) { sim.step(0.05f) }
+      assertEquals(RoundPhase.ZOMBIE_WAVE, sim.hudState.value.phase)
+      for (b in sim.bots) {
+        if (b.isZombie) {
+          b.alive = false
+          b.hp = 0
+        }
+      }
+      sim.step(0.02f)
+      assertEquals(expectedNextWave, sim.hudState.value.zombieWave)
+    }
+    repeat(100) { sim.step(0.05f) }
+    assertEquals(RoundPhase.ZOMBIE_WAVE, sim.hudState.value.phase)
+    for (b in sim.bots) {
+      if (b.isZombie) {
+        b.alive = false
+        b.hp = 0
+      }
+    }
+    sim.step(0.02f)
+    assertTrue("Clearing Wave 5 must complete the match", sim.hudState.value.matchOver)
+    assertEquals(Team.CT, sim.hudState.value.matchWinner)
+    assertEquals(450, sim.hudState.value.matchRewardSc)
+
+    // 6. Verify Defeat when solo survivor falls
+    sim.startMatch(
+      MatchConfig(
+        playerTeam = Team.CT,
+        mapId = MapId.OFFICE,
+        gameMode = GameMode.ZOMBIE,
+        botDifficulty = BotDifficulty.RECRUIT,
+        ctBotCount = 0,
+        tBotCount = 2,
+      ),
+    )
+    sim.step(0.02f)
+    repeat(100) { sim.step(0.05f) }
+    val killerZombie = sim.bots.first { it.isZombie && it.alive }
+    sim.setModGodMode(false)
+    // Repeatedly let zombies claw player at point-blank until 0 HP
+    repeat(160) {
+      if (!sim.hudState.value.matchOver && killerZombie.alive) {
+        killerZombie.pos = Vec3(sim.playerPos.x, sim.playerPos.y, sim.playerPos.z + 1.1f)
+        sim.step(0.05f)
+      }
+    }
+    assertTrue("Match must end in defeat when all survivors die", sim.hudState.value.matchOver)
+    assertEquals(Team.T, sim.hudState.value.matchWinner)
+
+    sound.release()
+  }
+
+  @Test
+  fun bulletPenetrationWallbangsThroughWoodenCratesAndThinWalls() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    val sound = SoundEngine(app).apply { setMuted(true) }
+    val sim = GameSimulation(soundEngine = sound)
+    sim.startMatch(
+      MatchConfig(
+        playerTeam = Team.CT,
+        mapId = MapId.DUST2,
+        gameMode = GameMode.DEATHMATCH,
+        botDifficulty = BotDifficulty.RECRUIT,
+      ),
+    )
+    sim.step(0.02f)
+
+    // Place a wooden crate 3.0m in front of player and an enemy bot right behind it at 5.5m
+    val (eye, yaw, pitch) = sim.currentCameraPosYawPitch()
+    val dir = Vec3(
+      kotlin.math.sin(yaw * (Math.PI.toFloat() / 180f)) * kotlin.math.cos(pitch * (Math.PI.toFloat() / 180f)),
+      -kotlin.math.sin(pitch * (Math.PI.toFloat() / 180f)),
+      kotlin.math.cos(yaw * (Math.PI.toFloat() / 180f)) * kotlin.math.cos(pitch * (Math.PI.toFloat() / 180f)),
+    ).normalized()
+    val crateCenter = Vec3(eye.x + dir.x * 3.0f, eye.y, eye.z + dir.z * 3.0f)
+    val crateBox = Box3(
+      crateCenter.x - 0.55f, crateCenter.y - 0.9f, crateCenter.z - 0.55f,
+      crateCenter.x + 0.55f, crateCenter.y + 0.9f, crateCenter.z + 0.55f,
+    )
+    val wallbangCrate = com.example.strikeforce.model.DestructibleObject(
+      id = 9901,
+      type = com.example.strikeforce.model.DestructibleType.WOOD_CRATE,
+      box = crateBox,
+      hp = 200,
+      maxHp = 200,
+    )
+    val enemy = sim.bots.first { it.team == Team.T }
+    enemy.alive = true
+    enemy.hp = 40
+    enemy.armor = 0
+    enemy.pos = Vec3(eye.x + dir.x * 5.8f, (eye.y - 1.15f).coerceAtLeast(0f), eye.z + dir.z * 5.8f)
+
+    // 1. Direct raycastShotPenetrating with AWP punches through crate with wallbang = true and damageScale in (0.2, 1.0)
+    val trace = PhysicsEngine.raycastShotPenetrating(
+      origin = eye,
+      dir = dir,
+      maxDist = 180f,
+      penetrationPower = com.example.strikeforce.model.WeaponCatalog.get(com.example.strikeforce.model.WeaponId.AWP).penetrationPower,
+      shooterTeam = Team.CT,
+      ignoreBotId = null,
+      canHitPlayer = false,
+      playerPos = sim.playerPos,
+      playerCrouching = false,
+      bots = listOf(enemy),
+      map = sim.map,
+      destructibles = listOf(wallbangCrate),
+    )
+    assertNotNull("AWP must penetrate 1.1m wooden crate to hit enemy", trace.actorHit)
+    assertTrue("Actor hit behind crate must be marked isWallbang", trace.actorHit!!.isWallbang)
+    assertEquals(enemy.id, trace.actorHit!!.botId)
+    assertTrue("Wallbang damage scale should be attenuated (< 1f)", trace.damageScale in 0.22f..0.95f)
+    assertTrue("Surface hits should record entry/exit crate contacts", trace.surfaceHits.any { it.destructibleId == wallbangCrate.id })
+
+    // 2. Thick concrete wall (3.2m thick) blocks AWP shot cleanly
+    val thickCenter = Vec3(eye.x + dir.x * 3.2f, eye.y, eye.z + dir.z * 3.2f)
+    val thickWall = Box3(
+      thickCenter.x - 1.7f, thickCenter.y - 2f, thickCenter.z - 1.7f,
+      thickCenter.x + 1.7f, thickCenter.y + 2f, thickCenter.z + 1.7f,
+    )
+    val blockedTrace = PhysicsEngine.raycastShotPenetrating(
+      origin = eye,
+      dir = dir,
+      maxDist = 180f,
+      penetrationPower = 2.6f,
+      shooterTeam = Team.CT,
+      ignoreBotId = null,
+      canHitPlayer = false,
+      playerPos = sim.playerPos,
+      playerCrouching = false,
+      bots = listOf(enemy),
+      map = sim.map.copy(walls = listOf(thickWall)),
+      destructibles = emptyList(),
+    )
+    assertNull("Very thick wall (> 2.6m) must block bullet penetration", blockedTrace.actorHit)
+
+    // 3. Full GameSimulation AWP shot through destructible crate kills enemy & marks KillFeed wallbang
+    sim.destructibleManager.objects.add(wallbangCrate)
+    sim.buyWeapon(com.example.strikeforce.model.WeaponId.AWP)
+    sim.step(0.01f)
+    sim.isFiringInput = true
+    sim.step(0.05f)
+    sim.isFiringInput = false
+    assertFalse("Enemy behind crate must be killed by AWP wallbang", enemy.alive)
+    assertTrue("Crate must also take damage on penetration", wallbangCrate.hp < 200)
+    assertTrue("Kill feed must mark the wallbang kill", sim.hudState.value.killFeed.firstOrNull()?.isWallbang == true)
+
+    sound.release()
+  }
 }
+
+

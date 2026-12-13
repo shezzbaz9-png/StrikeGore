@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.strikeforce.model.AppLanguage
 import com.example.strikeforce.model.FpsTarget
+import com.example.strikeforce.model.GameMode
 import com.example.strikeforce.model.GraphicsQuality
 import com.example.strikeforce.model.HudState
 import com.example.strikeforce.model.Team
@@ -168,7 +169,7 @@ fun BuyMenuModal(
                 onClick = { onBuyWeapon(WeaponId.HE_GRENADE) },
                 modifier = Modifier.weight(1f),
               )
-              if (hud.playerTeam == Team.CT) {
+              if (hud.playerTeam == Team.CT && hud.gameMode == GameMode.BOMB_DEFUSAL) {
                 GearBuyCard(
                   title = stringResource(R.string.gear_defuse_kit),
                   cost = 400,
@@ -320,9 +321,13 @@ fun ScoreboardModal(
         ) {
           Text(text = stringResource(R.string.scoreboard_title), style = MaterialTheme.typography.headlineMedium, color = CrispWhite)
           Text(
-            text = "CT ${hud.ctScore}  —  ${hud.tScore} T",
+            text = if (hud.gameMode == GameMode.ZOMBIE) {
+              stringResource(R.string.zombie_wave_fmt, hud.zombieWave, hud.zombieMaxWaves)
+            } else {
+              "CT ${hud.ctScore}  —  ${hud.tScore} T"
+            },
             style = MaterialTheme.typography.titleMedium,
-            color = Sky400,
+            color = if (hud.gameMode == GameMode.ZOMBIE) Emerald400 else Sky400,
           )
           Button(
             onClick = onClose,

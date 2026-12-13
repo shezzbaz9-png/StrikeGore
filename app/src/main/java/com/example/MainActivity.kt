@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
                 showFpsCounter = settings.showFpsCounter,
                 autoFireEnabled = settings.autoFireEnabled,
                 controlLayout = settings.controlLayout,
+                strikeCredits = settings.strikeCredits,
               )
             }
           }

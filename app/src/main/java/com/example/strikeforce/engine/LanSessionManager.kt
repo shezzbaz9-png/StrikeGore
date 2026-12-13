@@ -79,7 +79,7 @@ object LanProtocol {
     val port = p[2].toIntOrNull() ?: return null
     val mapId = MapId.entries.find { it.name == p[3] } ?: MapId.DUST2
     val rawMode = GameMode.entries.find { it.name == p[4] } ?: GameMode.BOMB_DEFUSAL
-    val mode = if (mapId == MapId.AWP_LEGO) GameMode.DEATHMATCH else rawMode
+    val mode = if (mapId == MapId.AWP_LEGO && rawMode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else rawMode
     val count = p[5].toIntOrNull() ?: 1
     val ctBots = (p.getOrNull(6)?.toIntOrNull() ?: 5).coerceIn(0, 5)
     val tBots = (p.getOrNull(7)?.toIntOrNull() ?: 5).coerceIn(0, 5)
@@ -391,7 +391,7 @@ class LanSessionManager(
     hostPlayerName = LanProtocol.sanitizePlayerName(playerName)
     hostTeam = team
     hostConfigMap = mapId
-    hostConfigMode = if (mapId == MapId.AWP_LEGO) GameMode.DEATHMATCH else gameMode
+    hostConfigMode = if (mapId == MapId.AWP_LEGO && gameMode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else gameMode
     hostCtBotCount = ctBotCount.coerceIn(0, 5)
     hostTBotCount = tBotCount.coerceIn(0, 5)
     hostWeaponRestriction = weaponRestriction
@@ -659,7 +659,7 @@ class LanSessionManager(
               val sp = line.split("|")
               val mid = MapId.entries.find { it.name == sp.getOrNull(1) } ?: MapId.DUST2
               val rawMode = GameMode.entries.find { it.name == sp.getOrNull(2) } ?: GameMode.BOMB_DEFUSAL
-              val mode = if (mid == MapId.AWP_LEGO) GameMode.DEATHMATCH else rawMode
+              val mode = if (mid == MapId.AWP_LEGO && rawMode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else rawMode
               val myTeam = Team.entries.find { it.name == sp.getOrNull(3) } ?: preferredTeam
               val ctBots = (sp.getOrNull(4)?.toIntOrNull() ?: _state.value.ctBotCount).coerceIn(0, 5)
               val tBots = (sp.getOrNull(5)?.toIntOrNull() ?: _state.value.tBotCount).coerceIn(0, 5)

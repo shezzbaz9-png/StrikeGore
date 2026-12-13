@@ -370,6 +370,29 @@ object SkinsAndCasesCatalog {
     s("kv_default_forest_ddpat", "Bayonet | Forest DDPAT", WeaponId.KNIFE, SkinRarity.RESTRICTED, SkinEffect.NONE, 0xFF166534L, 0xFF3F6212L, 0xFF4ADE80L, KnifeModelType.DEFAULT),
   )
 
+  private val apexBladesSkins: List<SkinItem> = listOf(
+    // Skeleton Knife (finger-ring spin & helicopter inspect)
+    s("ab_skeleton_fade", "Skeleton | Gradient Fade", WeaponId.KNIFE, SkinRarity.MYTHIC, SkinEffect.NEON_VOID, 0xFFEC4899L, 0xFFF59E0BL, 0xFFA855F7L, KnifeModelType.SKELETON),
+    s("ab_skeleton_crimson", "Skeleton | Crimson Web", WeaponId.KNIFE, SkinRarity.COVERT, SkinEffect.EMBER_SPARKS, 0xFF991B1BL, 0xFF18181BL, 0xFFEF4444L, KnifeModelType.SKELETON),
+    s("ab_skeleton_sapphire", "Skeleton | Frost Sapphire", WeaponId.KNIFE, SkinRarity.MYTHIC, SkinEffect.FROST_AURA, 0xFF1D4ED8L, 0xFF0F172AL, 0xFF38BDF8L, KnifeModelType.SKELETON),
+    s("ab_skeleton_case_hardened", "Skeleton | Case Hardened", WeaponId.KNIFE, SkinRarity.CLASSIFIED, SkinEffect.PLASMA_TRAIL, 0xFF2563EBL, 0xFFD97706L, 0xFF60A5FAL, KnifeModelType.SKELETON),
+    // Classic Bayonet (thumb-rollover draw & toss-flip inspect)
+    s("ab_bayonet_doppler_ruby", "Classic Bayonet | Ruby Doppler", WeaponId.KNIFE, SkinRarity.MYTHIC, SkinEffect.EMBER_SPARKS, 0xFFBE123CL, 0xFF3F0B1EL, 0xFFFB7185L, KnifeModelType.BAYONET),
+    s("ab_bayonet_marble_fade", "Classic Bayonet | Marble Fade", WeaponId.KNIFE, SkinRarity.MYTHIC, SkinEffect.PLASMA_TRAIL, 0xFF2563EBL, 0xFFEF4444L, 0xFFFACC15L, KnifeModelType.BAYONET),
+    s("ab_bayonet_lore", "Classic Bayonet | Sovereign Lore", WeaponId.KNIFE, SkinRarity.COVERT, SkinEffect.GOLD_TRACER, 0xFFD97706L, 0xFF065F46L, 0xFFFDE047L, KnifeModelType.BAYONET),
+    s("ab_bayonet_autotronic", "Classic Bayonet | Autotronic", WeaponId.KNIFE, SkinRarity.CLASSIFIED, SkinEffect.EMBER_SPARKS, 0xFF991B1BL, 0xFFCBD5E1L, 0xFFF87171L, KnifeModelType.BAYONET),
+    // Flip Knife (articulated spring-blade snap open & Persian sweep inspect)
+    s("ab_flip_emerald", "Flip Knife | Gamma Emerald", WeaponId.KNIFE, SkinRarity.MYTHIC, SkinEffect.PLASMA_TRAIL, 0xFF059669L, 0xFF022C22L, 0xFF34D399L, KnifeModelType.FLIP),
+    s("ab_flip_tiger_tooth", "Flip Knife | Tiger Tooth", WeaponId.KNIFE, SkinRarity.COVERT, SkinEffect.GOLD_TRACER, 0xFFEAB308L, 0xFF27272AL, 0xFFFACC15L, KnifeModelType.FLIP),
+    s("ab_flip_ultraviolet", "Flip Knife | Ultraviolet", WeaponId.KNIFE, SkinRarity.CLASSIFIED, SkinEffect.NEON_VOID, 0xFF18181BL, 0xFF7C3AEDL, 0xFFC084FCL, KnifeModelType.FLIP),
+    s("ab_flip_ice_crystal", "Flip Knife | Glacier Crystal", WeaponId.KNIFE, SkinRarity.COVERT, SkinEffect.FROST_AURA, 0xFF0284C7L, 0xFFE2E8F0L, 0xFF67E8F9L, KnifeModelType.FLIP),
+    // Huntsman Knife (serrated tanto air-toss flip draw & serrated showcase inspect)
+    s("ab_huntsman_slaughter", "Huntsman | Slaughter", WeaponId.KNIFE, SkinRarity.COVERT, SkinEffect.EMBER_SPARKS, 0xFF881337L, 0xFFE11D48L, 0xFFFDA4AFL, KnifeModelType.HUNTSMAN),
+    s("ab_huntsman_marble_fade", "Huntsman | Marble Fade", WeaponId.KNIFE, SkinRarity.MYTHIC, SkinEffect.PLASMA_TRAIL, 0xFF1D4ED8L, 0xFFDC2626L, 0xFFFACC15L, KnifeModelType.HUNTSMAN),
+    s("ab_huntsman_aurora", "Huntsman | Aurora Borealis", WeaponId.KNIFE, SkinRarity.MYTHIC, SkinEffect.FROST_AURA, 0xFF065F46L, 0xFF38BDF8L, 0xFF67E8F9L, KnifeModelType.HUNTSMAN),
+    s("ab_huntsman_vulcan", "Huntsman | Obsidian Volt", WeaponId.KNIFE, SkinRarity.CLASSIFIED, SkinEffect.NEON_VOID, 0xFF0F172AL, 0xFFD946EFL, 0xFF38BDF8L, KnifeModelType.HUNTSMAN),
+  )
+
   private val collectionPairs: List<Pair<CaseSpec, List<SkinItem>>> = themedCollections.map { col ->
     val items = mutableListOf<SkinItem>()
     col.titles.forEachIndexed { idx, (skinId, finishName) ->
@@ -410,7 +433,7 @@ object SkinsAndCasesCatalog {
     cSpec to items
   }
 
-  val allSkins: List<SkinItem> = legacySkins + collectionPairs.flatMap { it.second } + knifeVaultSkins
+  val allSkins: List<SkinItem> = legacySkins + collectionPairs.flatMap { it.second } + knifeVaultSkins + apexBladesSkins
 
   val skinMap: Map<String, SkinItem> = allSkins.associateBy { it.id }
 
@@ -501,6 +524,15 @@ object SkinsAndCasesCatalog {
       isKnifeCase = true,
       accentArgb = 0xFFFACC15L,
       skinIds = knifeVaultSkins.map { it.id },
+    ),
+    CaseSpec(
+      id = "case_apex_blades_vault",
+      name = "Apex Blades Vault",
+      subtitle = "16 Skeleton, Flip, Bayonet & Huntsman Knives",
+      price = 1350,
+      isKnifeCase = true,
+      accentArgb = 0xFF22D3EEL,
+      skinIds = apexBladesSkins.map { it.id },
     ),
   )
 

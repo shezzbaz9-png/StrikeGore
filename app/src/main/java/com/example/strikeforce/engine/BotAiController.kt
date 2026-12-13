@@ -122,6 +122,18 @@ object BotAiController {
     if (bot.inspectCooldown > 0f) bot.inspectCooldown = (bot.inspectCooldown - dt).coerceAtLeast(0f)
     if (bot.chatCooldown > 0f) bot.chatCooldown = (bot.chatCooldown - dt).coerceAtLeast(0f)
 
+    if (bot.knockoutTimer > 0f) {
+      bot.knockoutTimer = (bot.knockoutTimer - dt).coerceAtLeast(0f)
+      bot.inspectTimer = 0f
+      bot.actionTimer = 0f
+      bot.isReloading = false
+      bot.vel = Vec3()
+      if (bot.knockoutTimer <= 0f) {
+        bot.ragdoll = com.example.strikeforce.model.RagdollState()
+      }
+      return
+    }
+
     // Reload tick
     if (bot.isReloading) {
       bot.inspectTimer = 0f
@@ -136,11 +148,11 @@ object BotAiController {
       }
     }
 
-    // Freeze during buy phase (bots still inspect & flex skins!)
-    if (phase == RoundPhase.BUY_PHASE) {
+    // Freeze during buy phase or zombie wave prep (non-zombie bots inspect & flex skins!)
+    if (phase == RoundPhase.BUY_PHASE || (bot.isZombie && phase == RoundPhase.ZOMBIE_PREP)) {
       bot.lastCheckPos = bot.pos
       bot.stuckTimer = 0f
-      if (!bot.isReloading && bot.inspectTimer <= 0f && bot.inspectCooldown <= 0f) {
+      if (!bot.isZombie && !bot.isReloading && bot.inspectTimer <= 0f && bot.inspectCooldown <= 0f) {
         bot.inspectTimer = bot.inspectDuration
         bot.inspectCooldown = 7.5f + Random.nextFloat() * 8.5f
         val chatTag = if (bot.chatCooldown <= 0f) {
@@ -191,7 +203,7 @@ object BotAiController {
     }
 
     if (visibleEnemy == null) {
-      bot.reactionTimer = difficulty.reactionSec
+      bot.reactionTimer = if (bot.isZombie) 0.05f else difficulty.reactionSec
     } else if (bot.reactionTimer > 0f) {
       bot.reactionTimer = (bot.reactionTimer - dt).coerceAtLeast(0f)
     }
@@ -223,7 +235,8 @@ object BotAiController {
       )
 
     val activeSpec = WeaponCatalog.get(bot.weaponId)
-    val isMelee = activeSpec.category == WeaponCategory.MELEE
+    val isMelee = bot.isZombie || activeSpec.category == WeaponCategory.MELEE
+    val zombieMoveSpeed = (5.75f + (bot.zombieWaveLevel - 1) * 0.28f + if (bot.isZombieBoss) 0.40f else 0f).coerceAtMost(7.85f)
 
     // 1. Terrorist Bomb Plant (plants inside site even if a distant enemy is across map)
     if (gameMode == GameMode.BOMB_DEFUSAL && bot.team == Team.T && bot.hasBomb &&
@@ -270,7 +283,7 @@ object BotAiController {
       val rightX = -cos(yawRad)
       val rightZ = sin(yawRad)
 
-      if ((!isMelee && bot.hp < 35) || bot.isReloading) {
+      if (!bot.isZombie && ((!isMelee && bot.hp < 35) || bot.isReloading)) {
         bot.aiState = BotAiState.SEEK_COVER
         wishMoveX = (-fwdX * 0.65f + rightX * bot.strafeDir * 0.7f) * BOT_MOVE_SPEED * dt
         wishMoveZ = (-fwdZ * 0.65f + rightZ * bot.strafeDir * 0.7f) * BOT_MOVE_SPEED * dt
@@ -282,9 +295,18 @@ object BotAiController {
         } else {
           if (dist > 22f) 0.55f else if (dist < 7f) -0.4f else 0f
         }
-        val engageSpeed = if (isMelee && dist > 3.2f) BOT_MOVE_SPEED else BOT_STRAFE_SPEED
-        wishMoveX = (fwdX * approach + rightX * (if (isMelee) bot.strafeDir * 0.35f else bot.strafeDir)) * engageSpeed * dt
-        wishMoveZ = (fwdZ * approach + rightZ * (if (isMelee) bot.strafeDir * 0.35f else bot.strafeDir)) * engageSpeed * dt
+        val engageSpeed = when {
+          bot.isZombie -> zombieMoveSpeed
+          isMelee && dist > 3.2f -> BOT_MOVE_SPEED
+          else -> BOT_STRAFE_SPEED
+        }
+        val strafeScale = when {
+          bot.isZombie -> bot.strafeDir * 0.16f
+          isMelee -> bot.strafeDir * 0.35f
+          else -> bot.strafeDir
+        }
+        wishMoveX = (fwdX * approach + rightX * strafeScale) * engageSpeed * dt
+        wishMoveZ = (fwdZ * approach + rightZ * strafeScale) * engageSpeed * dt
         wantsToMove = true
       }
 
@@ -296,10 +318,14 @@ object BotAiController {
       }
 
       val angleDiff = absAngleDiff(bot.yaw, targetYaw)
-      val angleTol = if (isMelee) 28f else 14f
-      val inRange = !isMelee || dist <= activeSpec.range + 0.35f
+      val angleTol = if (bot.isZombie) 36f else if (isMelee) 28f else 14f
+      val effectiveRange = if (bot.isZombie) 2.45f else activeSpec.range + 0.35f
+      val inRange = !isMelee || dist <= effectiveRange
       if (!bot.isReloading && bot.reactionTimer <= 0f && bot.fireCooldown <= 0f && angleDiff < angleTol && inRange) {
-        if (isMelee) {
+        if (bot.isZombie) {
+          bot.fireCooldown = (if (bot.isZombieBoss) 0.85f else 0.70f) * (0.9f + Random.nextFloat() * 0.25f)
+          onFireShot(bot, botEye, toEnemy.normalized())
+        } else if (isMelee) {
           bot.fireCooldown = activeSpec.fireIntervalSec * difficulty.fireDelayMult * (0.95f + Random.nextFloat() * 0.25f)
           onFireShot(bot, botEye, toEnemy.normalized())
         } else if (bot.ammoInMag > 0) {
@@ -327,7 +353,7 @@ object BotAiController {
         bot.reloadTimer = activeSpec.reloadSec
       }
 
-      if (visibleEnemy == null && phase != RoundPhase.ROUND_OVER && !bot.isReloading) {
+      if (!bot.isZombie && visibleEnemy == null && phase != RoundPhase.ROUND_OVER && !bot.isReloading) {
         if (bot.inspectTimer <= 0f && bot.inspectCooldown <= 0f) {
           bot.inspectTimer = bot.inspectDuration
           bot.inspectCooldown = 8.5f + Random.nextFloat() * 10f
@@ -381,9 +407,16 @@ object BotAiController {
       }
 
       if (directTarget == null) {
-        if (bot.path.isEmpty() || bot.pathCursor >= bot.path.size) {
+        val shouldRePath = bot.path.isEmpty() || bot.pathCursor >= bot.path.size ||
+          (bot.isZombie && Random.nextFloat() < 0.045f)
+        if (shouldRePath) {
           val startNode = findNearestNode(bot.pos, map)
-          val goalNode = pickGoalNode(bot, gameMode, plantedBomb, map)
+          val goalNode = if (bot.isZombie && enemies.isNotEmpty()) {
+            val closestEnemy = enemies.minBy { bot.pos.distSq(it.pos) }
+            findNearestNode(closestEnemy.pos, map)
+          } else {
+            pickGoalNode(bot, gameMode, plantedBomb, map)
+          }
           bot.path = findPath(startNode, goalNode, map)
           bot.pathCursor = 0
         }
@@ -395,7 +428,9 @@ object BotAiController {
           if (sqrt(dx * dx + dz * dz) < 2.2f) {
             bot.pathCursor++
             if (bot.pathCursor >= bot.path.size) {
-              if (gameMode == GameMode.BOMB_DEFUSAL && bot.team == Team.CT && plantedBomb != null) {
+              if (bot.isZombie && enemies.isNotEmpty()) {
+                directTarget = enemies.minBy { bot.pos.distSq(it.pos) }.pos
+              } else if (gameMode == GameMode.BOMB_DEFUSAL && bot.team == Team.CT && plantedBomb != null) {
                 directTarget = plantedBomb.pos
               } else if (gameMode == GameMode.BOMB_DEFUSAL && bot.team == Team.T && bot.hasBomb && plantedBomb == null) {
                 directTarget = if (bot.lockedSiteTag == "SITE_B") map.bombSiteB.center else map.bombSiteA.center
@@ -419,15 +454,15 @@ object BotAiController {
         val fwdVec = Vec3(dirX, 0f, dirZ)
         val centerHit = PhysicsEngine.raycastWorld(waistOrigin, fwdVec, 1.75f, map, destructibles)
         if (centerHit != null) {
-          // Only shoot wooden crates to clear path; steer around explosive barrels instead of blowing ourselves up
+          // Only break wooden crates to clear path; steer around explosive barrels instead of blowing ourselves up
           val hitDestructible = centerHit.destructibleId?.let { id -> destructibles.firstOrNull { it.id == id } }
           if (hitDestructible != null &&
             hitDestructible.type == DestructibleType.WOOD_CRATE &&
-            !isMelee &&
-            bot.fireCooldown <= 0f && bot.ammoInMag > 0 && !bot.isReloading
+            bot.fireCooldown <= 0f && !bot.isReloading &&
+            (bot.isZombie || (!isMelee && bot.ammoInMag > 0))
           ) {
-            bot.ammoInMag--
-            bot.fireCooldown = 0.25f
+            if (!bot.isZombie) bot.ammoInMag--
+            bot.fireCooldown = if (bot.isZombie) 0.55f else 0.25f
             onFireShot(bot, botEye, (centerHit.point - botEye).normalized())
           }
           val leftDir = rotateXZ(dirX, dirZ, -0.68f)
@@ -443,7 +478,11 @@ object BotAiController {
           dirZ = steer.z
         }
 
-        val moveSpeed = if (gameMode == GameMode.BOMB_DEFUSAL && bot.team == Team.CT && plantedBomb != null) 6.45f else BOT_MOVE_SPEED
+        val moveSpeed = when {
+          bot.isZombie -> zombieMoveSpeed
+          gameMode == GameMode.BOMB_DEFUSAL && bot.team == Team.CT && plantedBomb != null -> 6.45f
+          else -> BOT_MOVE_SPEED
+        }
         wishMoveX = dirX * moveSpeed * dt
         wishMoveZ = dirZ * moveSpeed * dt
         val targetYaw = atan2(dirX, dirZ) * (180f / PI.toFloat())
@@ -514,7 +553,7 @@ object BotAiController {
     }
 
     val candidates = when {
-      gameMode == GameMode.DEATHMATCH -> map.nodes
+      gameMode == GameMode.DEATHMATCH || gameMode == GameMode.ZOMBIE -> map.nodes
       bot.team == Team.T -> map.nodes.filter {
         it.tag in listOf("SITE_A", "SITE_B", "MID", "LONG_A", "SHORT", "B_TUNNELS", "CENTER")
       }

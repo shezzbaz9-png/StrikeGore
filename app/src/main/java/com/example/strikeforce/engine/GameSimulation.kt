@@ -25,6 +25,7 @@ import com.example.strikeforce.model.SkinItem
 import com.example.strikeforce.model.SkinsAndCasesCatalog
 import com.example.strikeforce.model.SpectatorMode
 import com.example.strikeforce.model.Team
+import com.example.strikeforce.model.ThrownKnifeEntity
 import com.example.strikeforce.model.Vec3
 import com.example.strikeforce.model.WeaponCatalog
 import com.example.strikeforce.model.WeaponCategory
@@ -61,7 +62,10 @@ class GameSimulation(
   companion object {
     const val BOMB_DEFUSAL_MAX_ROUNDS = 8
     const val BOMB_DEFUSAL_WIN_SCORE = 5
+    const val ZOMBIE_MAX_WAVES = 5
+    const val ZOMBIE_PREP_DURATION = 4.5f
     const val KILL_REWARD_SC = 100
+    const val ZOMBIE_WAVE_BONUS_SC = 150
     const val GUN_KILL_CASH = 300
     const val KNIFE_KILL_CASH = 1500
     const val DRAW_ANIM_DURATION = 0.44f
@@ -106,6 +110,8 @@ class GameSimulation(
   val remotePlayers = CopyOnWriteArrayList<RemoteLanPlayer>()
   val droppedWeapons = CopyOnWriteArrayList<DroppedWeapon>()
   private var nextDroppedWeaponId = 1
+  val thrownKnives = CopyOnWriteArrayList<ThrownKnifeEntity>()
+  private var nextThrownKnifeId = 1
   private val remoteFireCooldowns = HashMap<String, Float>()
   val grenades = mutableListOf<GrenadeEntity>()
   var plantedBomb: PlantedBomb? = null
@@ -113,6 +119,7 @@ class GameSimulation(
 
   private var phase: RoundPhase = RoundPhase.BUY_PHASE
   private var roundNumber = 1
+  private var zombieWave = 1
   private var phaseTimer = 15f
   private var roundOverTimer = 0f
   private var ctScore = 0
@@ -145,10 +152,17 @@ class GameSimulation(
     private set
   private var playerRespawnTimer = 0f
   private var playerDiedLastLife = false
+  private var playerFistHitsTaken = 0
+  private var playerKnockoutTimer = 0f
+  private var knockoutBannerTimer = 0f
+  private var knockoutBannerTarget = ""
 
   private var primaryWeapon: WeaponId? = null
-  private var secondaryWeapon: WeaponId = WeaponId.USP_S
+  private var secondaryWeapon: WeaponId? = WeaponId.USP_S
   private var activeSlot: WeaponSlot = WeaponSlot.SECONDARY
+  private var hasKnife = true
+  private var preferFistsInMelee = false
+  private val slotPickedSkins = HashMap<WeaponSlot, SkinItem?>()
   private var hasGrenade = false
   private var hasBomb = false
   private var hasDefuseKit = false
@@ -172,6 +186,28 @@ class GameSimulation(
     private set
   var playerWalkPhase = 0f
     private set
+  var playerRagdoll = RagdollState()
+    private set
+  var playerCorpsePos = Vec3()
+    private set
+  var playerCorpseYaw = 0f
+    private set
+  var playerCorpsePitch = 0f
+    private set
+  var playerCorpseCrouching = false
+    private set
+  var playerDeathAnimProgress = 0f
+    private set
+  var playerDeathCamTimer = 0f
+    private set
+  var playerCorpseWeaponId = WeaponId.USP_S
+    private set
+  var playerCorpsePrimaryArgb: Long? = null
+    private set
+  var playerCorpseAccentArgb: Long? = null
+    private set
+  var playerCorpseKnifeModel = KnifeModelType.DEFAULT
+    private set
   var reloadDip = 0f
     private set
   var drawAnimTimer = 0f
@@ -180,6 +216,7 @@ class GameSimulation(
   var inspectAnimTimer = 0f
     private set
   private var currentInspectDuration = INSPECT_ANIM_DURATION
+  private var flipInspectSnapStage = 0
   private var fireAnimTimer = 0f
   private var currentFireAnimDuration = 0.20f
   private var currentReloadDuration = 2.0f
@@ -193,6 +230,8 @@ class GameSimulation(
   private var sessionScEarned = 0
   var damageFlashTimer = 0f
     private set
+  private var lastBombCarrierId: String? = null
+  private val bombCarrierDeck = mutableListOf<String>()
 
   private var spectatorMode = SpectatorMode.FOLLOW
   private var spectateIndex = 0
@@ -200,6 +239,25 @@ class GameSimulation(
   private var freeCamYaw = 0f
   private var freeCamPitch = 25f
   @Volatile var freeCamAscend = 0f
+
+  var modGodMode = false
+    private set
+  var modFlyMode = false
+    private set
+  var modInfiniteAmmo = false
+    private set
+  var modSpeedBoost = false
+    private set
+  var modNoRecoil = false
+    private set
+  var modOneHitKill = false
+    private set
+  var modRapidFire = false
+    private set
+  var modBuyAnywhere = false
+    private set
+  private var modKnifeOverride = false
+  @Volatile var flyAscendInput = 0f
 
   private val killFeed = CopyOnWriteArrayList<KillFeedItem>()
   private var killFeedCounter = 0L
@@ -216,6 +274,7 @@ class GameSimulation(
 
   private val ctNames = listOf("Viper", "Ghost", "Nomad", "Kestrel", "Apex")
   private val tNames = listOf("Specter", "Reaper", "Riot", "Talon", "Cipher")
+  private val zombieNames = listOf("Crawler", "Stalker", "Shambler", "Infected", "Ghoul", "Husk", "Blight", "Ravage")
 
   fun setEquippedSkins(skins: Map<WeaponId, SkinItem>) {
     equippedSkins = skins
@@ -242,25 +301,50 @@ class GameSimulation(
   }
 
   fun startMatch(newConfig: MatchConfig) {
-    val effectiveConfig = if (newConfig.mapId == MapId.AWP_LEGO) {
+    val clampedModeConfig = if (newConfig.mapId == MapId.AWP_LEGO && newConfig.gameMode == GameMode.BOMB_DEFUSAL) {
       newConfig.copy(gameMode = GameMode.DEATHMATCH)
     } else {
       newConfig
+    }
+    val effectiveConfig = if (clampedModeConfig.gameMode == GameMode.ZOMBIE) {
+      clampedModeConfig.copy(playerTeam = Team.CT)
+    } else {
+      clampedModeConfig
     }
     pendingMatchStart = true
     enqueueAction {
       config = effectiveConfig
       map = MapGenerator.build(effectiveConfig.mapId)
       roundNumber = 1
+      zombieWave = 1
       ctScore = 0
       tScore = 0
       matchOver = false
       matchWinner = null
       matchRewardSc = 0
-      playerCash = if (effectiveConfig.gameMode == GameMode.DEATHMATCH) 16000 else 800
+      playerCash = when (effectiveConfig.gameMode) {
+        GameMode.DEATHMATCH -> 16000
+        GameMode.ZOMBIE -> 3000
+        GameMode.BOMB_DEFUSAL -> 800
+      }
       playerKills = 0
       playerDeaths = 0
       playerDiedLastLife = false
+      playerRagdoll = RagdollState()
+      playerDeathAnimProgress = 0f
+      playerDeathCamTimer = 0f
+      lastBombCarrierId = null
+      bombCarrierDeck.clear()
+      modGodMode = false
+      modFlyMode = false
+      modInfiniteAmmo = false
+      modSpeedBoost = false
+      modNoRecoil = false
+      modOneHitKill = false
+      modRapidFire = false
+      modBuyAnywhere = false
+      modKnifeOverride = false
+      flyAscendInput = 0f
       sessionScEarned = 0
       killRewardTimer = 0f
       lastKillCashBonus = GUN_KILL_CASH
@@ -269,6 +353,12 @@ class GameSimulation(
       chatMessages.clear()
       lastSyncedKillFeedId = 0L
       droppedWeapons.clear()
+      thrownKnives.clear()
+      slotPickedSkins.clear()
+      playerFistHitsTaken = 0
+      playerKnockoutTimer = 0f
+      knockoutBannerTimer = 0f
+      knockoutBannerTarget = ""
       lastAppliedClientSpawnSeq = -1
       clientAckSpawnSeq = 0
       resetPlayerLoadout(fullReset = true)
@@ -276,15 +366,27 @@ class GameSimulation(
         bots.clear()
         destructibleManager.resetFromMap(map)
         grenades.clear()
+        thrownKnives.clear()
         plantedBomb = null
-        phase = if (effectiveConfig.gameMode == GameMode.DEATHMATCH) RoundPhase.DEATHMATCH else RoundPhase.BUY_PHASE
-        phaseTimer = if (effectiveConfig.gameMode == GameMode.DEATHMATCH) 300f else 15f
+        phase = when (effectiveConfig.gameMode) {
+          GameMode.DEATHMATCH -> RoundPhase.DEATHMATCH
+          GameMode.ZOMBIE -> RoundPhase.ZOMBIE_PREP
+          GameMode.BOMB_DEFUSAL -> RoundPhase.BUY_PHASE
+        }
+        phaseTimer = when (effectiveConfig.gameMode) {
+          GameMode.DEATHMATCH -> 300f
+          GameMode.ZOMBIE -> ZOMBIE_PREP_DURATION
+          GameMode.BOMB_DEFUSAL -> 15f
+        }
         respawnPlayerForRound()
       } else {
         for (rp in remotePlayers) {
+          if (effectiveConfig.gameMode == GameMode.ZOMBIE) {
+            rp.team = Team.CT
+          }
           rp.alive = true
           rp.hp = 100
-          rp.armor = if (effectiveConfig.gameMode == GameMode.DEATHMATCH) 100 else 0
+          rp.armor = if (effectiveConfig.gameMode != GameMode.BOMB_DEFUSAL) 100 else 0
           rp.kills = 0
           rp.deaths = 0
           rp.respawnTimer = 0f
@@ -318,6 +420,10 @@ class GameSimulation(
   fun drawAnimDurationFor(weaponId: WeaponId, knifeModel: KnifeModelType): Float = when (weaponId) {
     WeaponId.KNIFE -> when (knifeModel) {
       KnifeModelType.BUTTERFLY -> 0.86f
+      KnifeModelType.SKELETON -> 0.78f
+      KnifeModelType.BAYONET -> 0.78f
+      KnifeModelType.FLIP -> 0.76f
+      KnifeModelType.HUNTSMAN -> 0.76f
       KnifeModelType.M9_BAYONET -> 0.74f
       KnifeModelType.TALON -> 0.72f
       KnifeModelType.KARAMBIT -> 0.68f
@@ -332,12 +438,16 @@ class GameSimulation(
     WeaponId.HE_GRENADE -> 0.58f
     WeaponId.MP9 -> 0.56f
     WeaponId.GLOCK_18 -> 0.54f
+    WeaponId.FISTS -> 0.36f
   }
 
   fun inspectAnimDurationFor(weaponId: WeaponId, knifeModel: KnifeModelType): Float = when (weaponId) {
     WeaponId.KNIFE -> when (knifeModel) {
+      KnifeModelType.FLIP -> 3.25f
       KnifeModelType.BUTTERFLY -> 3.20f
-      KnifeModelType.KARAMBIT, KnifeModelType.TALON -> 2.85f
+      KnifeModelType.SKELETON -> 3.15f
+      KnifeModelType.HUNTSMAN -> 2.95f
+      KnifeModelType.KARAMBIT, KnifeModelType.TALON, KnifeModelType.BAYONET -> 2.85f
       KnifeModelType.M9_BAYONET -> 2.70f
       KnifeModelType.DEFAULT -> 2.45f
     }
@@ -348,12 +458,14 @@ class GameSimulation(
     WeaponId.SG_553, WeaponId.USP_S -> 2.70f
     WeaponId.GLOCK_18 -> 2.55f
     WeaponId.MP9 -> 2.50f
+    WeaponId.FISTS -> 1.65f
     WeaponId.HE_GRENADE -> 2.40f
   }
 
   fun fireAnimDurationFor(weaponId: WeaponId): Float = when (weaponId) {
     WeaponId.AWP -> 1.15f
     WeaponId.KNIFE -> 0.38f
+    WeaponId.FISTS -> 0.28f
     WeaponId.HE_GRENADE -> 0.45f
     WeaponId.XM1014 -> 0.34f
     WeaponId.DEAGLE -> 0.32f
@@ -378,27 +490,60 @@ class GameSimulation(
 
   fun currentAttackVariant(): Int = attackVariant
 
+  private fun resolveActiveSkin(slot: WeaponSlot, weaponId: WeaponId): SkinItem? {
+    if (weaponId == WeaponId.FISTS || weaponId == WeaponId.HE_GRENADE) return null
+    return if (slotPickedSkins.containsKey(slot)) slotPickedSkins[slot] else equippedSkins[weaponId]
+  }
+
+  private fun pickedSkinFromDropped(dw: DroppedWeapon): SkinItem? {
+    dw.skinId?.let { sid ->
+      com.example.strikeforce.model.SkinsAndCasesCatalog.skinMap[sid]?.let { return it }
+    }
+    val prim = dw.primaryArgb ?: return null
+    val spec = WeaponCatalog.get(dw.weaponId)
+    return SkinItem(
+      id = dw.skinId ?: "picked_${dw.weaponId.name}_${dw.id}",
+      name = dw.skinName.ifBlank { spec.displayName },
+      weaponId = dw.weaponId,
+      rarity = com.example.strikeforce.model.SkinRarity.CLASSIFIED,
+      effect = dw.effect,
+      primaryArgb = prim,
+      accentArgb = dw.accentArgb ?: spec.accentColorArgb,
+      glowArgb = dw.glowArgb ?: dw.accentArgb ?: spec.accentColorArgb,
+      knifeModel = dw.knifeModel,
+    )
+  }
+
   fun isDragonGlassKnifeEquipped(): Boolean =
-    equippedSkins[WeaponId.KNIFE]?.id == com.example.strikeforce.model.SkinsAndCasesCatalog.STARTER_GIFT_KNIFE_ID
+    resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)?.id == com.example.strikeforce.model.SkinsAndCasesCatalog.STARTER_GIFT_KNIFE_ID
 
   private fun triggerDrawAnimation() {
     val wid = activeWeaponId()
-    val km = equippedSkins[WeaponId.KNIFE]?.knifeModel ?: KnifeModelType.DEFAULT
+    val km = resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)?.knifeModel ?: KnifeModelType.DEFAULT
     currentDrawDuration = drawAnimDurationFor(wid, km)
     drawAnimTimer = currentDrawDuration
     inspectAnimTimer = 0f
+    flipInspectSnapStage = 0
     fireAnimTimer = 0f
     singleShotFired = false
     semiAutoHoldTimer = 0f
+    if (wid == WeaponId.KNIFE) {
+      soundEngine.playKnifeTrick(km, isInspect = false)
+    }
   }
 
   fun requestInspect() {
     enqueueAction {
-      if (!playerAlive || isReloading || isScoped) return@enqueueAction
+      if (!playerAlive || playerKnockoutTimer > 0f || isReloading || isScoped) return@enqueueAction
       val wid = activeWeaponId()
-      val km = equippedSkins[WeaponId.KNIFE]?.knifeModel ?: KnifeModelType.DEFAULT
+      val km = resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)?.knifeModel ?: KnifeModelType.DEFAULT
+      drawAnimTimer = 0f
       currentInspectDuration = inspectAnimDurationFor(wid, km)
       inspectAnimTimer = currentInspectDuration
+      flipInspectSnapStage = 0
+      if (wid == WeaponId.KNIFE) {
+        soundEngine.playKnifeTrick(km, isInspect = km != KnifeModelType.FLIP)
+      }
       emitHud(force = true)
     }
   }
@@ -416,6 +561,170 @@ class GameSimulation(
         isThirdPerson = enabled
         emitHud(force = true)
       }
+    }
+  }
+
+  fun setModGodMode(enabled: Boolean) {
+    enqueueAction {
+      modGodMode = enabled
+      if (enabled && playerAlive) playerHp = 100
+      emitHud(force = true)
+    }
+  }
+
+  fun setModFlyMode(enabled: Boolean) {
+    enqueueAction {
+      modFlyMode = enabled
+      if (!enabled) {
+        playerVel = Vec3()
+        flyAscendInput = 0f
+      }
+      emitHud(force = true)
+    }
+  }
+
+  fun setModInfiniteAmmo(enabled: Boolean) {
+    enqueueAction {
+      modInfiniteAmmo = enabled
+      if (enabled) {
+        isReloading = false
+        reloadAudioStage = -1
+        refillAllPlayerAmmo()
+        if (config.weaponRestriction == WeaponRestriction.ALL) {
+          hasGrenade = true
+        }
+      }
+      emitHud(force = true)
+    }
+  }
+
+  fun setModSpeedBoost(enabled: Boolean) {
+    enqueueAction {
+      modSpeedBoost = enabled
+      emitHud(force = true)
+    }
+  }
+
+  fun setModNoRecoil(enabled: Boolean) {
+    enqueueAction {
+      modNoRecoil = enabled
+      if (enabled) weaponRecoil = 0f
+      emitHud(force = true)
+    }
+  }
+
+  fun setModOneHitKill(enabled: Boolean) {
+    enqueueAction {
+      modOneHitKill = enabled
+      emitHud(force = true)
+    }
+  }
+
+  fun setModRapidFire(enabled: Boolean) {
+    enqueueAction {
+      modRapidFire = enabled
+      if (enabled) fireCooldown = fireCooldown.coerceAtMost(0.06f)
+      emitHud(force = true)
+    }
+  }
+
+  fun setModBuyAnywhere(enabled: Boolean) {
+    enqueueAction {
+      modBuyAnywhere = enabled
+      emitHud(force = true)
+    }
+  }
+
+  fun modAddCash(amount: Int = 16000) {
+    enqueueAction {
+      if (lanClientMode) return@enqueueAction
+      playerCash = (playerCash + amount).coerceAtMost(99999)
+      modBuyAnywhere = true
+      soundEngine.playReload()
+      emitHud(force = true)
+    }
+  }
+
+  fun modHealAndArmor() {
+    enqueueAction {
+      if (lanClientMode || !playerAlive) return@enqueueAction
+      playerHp = 100
+      playerArmor = 100
+      soundEngine.playReload()
+      emitHud(force = true)
+    }
+  }
+
+  fun modKillAllEnemies() {
+    enqueueAction {
+      if (lanClientMode) return@enqueueAction
+      val wid = activeWeaponId()
+      val spec = WeaponCatalog.get(wid)
+      val enemies = bots.filter { it.alive && it.team != config.playerTeam }
+      for (enemy in enemies) {
+        val dir = (enemy.pos - playerPos).let { if (it.lengthSq() > 0.01f) it.normalized() else Vec3(0f, 0f, 1f) }
+        damageBot(
+          victim = enemy,
+          rawDmg = 9999,
+          attackerName = localPlayerCallsign,
+          attackerTeam = config.playerTeam,
+          weaponName = spec.displayName,
+          isHeadshot = true,
+          isPlayerAttacker = true,
+          attackerBot = null,
+          weaponCategory = spec.category,
+          hitDir = dir,
+        )
+      }
+      emitHud(force = true)
+    }
+  }
+
+  fun modEquipKnife(knifeModel: KnifeModelType, playInspectAnim: Boolean = true) {
+    enqueueAction {
+      val showcaseSkin = if (knifeModel == KnifeModelType.DEFAULT) {
+        null
+      } else {
+        com.example.strikeforce.model.SkinsAndCasesCatalog.allSkins.firstOrNull {
+          it.weaponId == WeaponId.KNIFE && it.knifeModel == knifeModel
+        }
+      }
+      hasKnife = true
+      modKnifeOverride = true
+      slotPickedSkins[WeaponSlot.MELEE] = showcaseSkin
+      activeSlot = WeaponSlot.MELEE
+      isReloading = false
+      isScoped = false
+      fireAnimTimer = 0f
+      if (playInspectAnim) {
+        drawAnimTimer = 0f
+        currentInspectDuration = inspectAnimDurationFor(WeaponId.KNIFE, knifeModel)
+        inspectAnimTimer = currentInspectDuration
+        flipInspectSnapStage = 0
+        soundEngine.playKnifeTrick(knifeModel, isInspect = knifeModel != KnifeModelType.FLIP)
+      } else {
+        triggerDrawAnimation()
+      }
+      emitHud(force = true)
+    }
+  }
+
+  fun resetAllMods() {
+    enqueueAction {
+      modGodMode = false
+      modFlyMode = false
+      modInfiniteAmmo = false
+      modSpeedBoost = false
+      modNoRecoil = false
+      modOneHitKill = false
+      modRapidFire = false
+      modBuyAnywhere = false
+      if (modKnifeOverride) {
+        slotPickedSkins.remove(WeaponSlot.MELEE)
+        modKnifeOverride = false
+      }
+      flyAscendInput = 0f
+      emitHud(force = true)
     }
   }
 
@@ -451,12 +760,22 @@ class GameSimulation(
 
   fun switchSlot(slot: WeaponSlot) {
     enqueueAction {
-      if (!playerAlive) return@enqueueAction
+      if (!playerAlive || playerKnockoutTimer > 0f) return@enqueueAction
       val rule = config.weaponRestriction
       if (!rule.allowsSlot(slot)) return@enqueueAction
+      if (slot == WeaponSlot.MELEE && activeSlot == WeaponSlot.MELEE && hasKnife) {
+        preferFistsInMelee = !preferFistsInMelee
+        isReloading = false
+        reloadTimer = 0f
+        isScoped = false
+        triggerDrawAnimation()
+        soundEngine.playReload()
+        emitHud(force = true)
+        return@enqueueAction
+      }
       val valid = when (slot) {
         WeaponSlot.PRIMARY -> primaryWeapon != null && rule.allows(primaryWeapon!!)
-        WeaponSlot.SECONDARY -> rule.allows(secondaryWeapon)
+        WeaponSlot.SECONDARY -> secondaryWeapon != null && rule.allows(secondaryWeapon!!)
         WeaponSlot.MELEE -> true
         WeaponSlot.UTILITY -> hasGrenade && rule == WeaponRestriction.ALL
       }
@@ -474,13 +793,13 @@ class GameSimulation(
 
   fun cyclePrimaryOrSecondary() {
     enqueueAction {
-      if (!playerAlive) return@enqueueAction
+      if (!playerAlive || playerKnockoutTimer > 0f) return@enqueueAction
       val rule = config.weaponRestriction
       val hasPrimary = primaryWeapon != null && rule.allowsSlot(WeaponSlot.PRIMARY) && rule.allows(primaryWeapon!!)
-      val hasSecondary = rule.allowsSlot(WeaponSlot.SECONDARY)
+      val hasSecondary = secondaryWeapon != null && rule.allowsSlot(WeaponSlot.SECONDARY) && rule.allows(secondaryWeapon!!)
       val nextSlot = when (rule) {
         WeaponRestriction.KNIVES_ONLY -> WeaponSlot.MELEE
-        WeaponRestriction.PISTOLS_ONLY -> if (activeSlot == WeaponSlot.SECONDARY) WeaponSlot.MELEE else WeaponSlot.SECONDARY
+        WeaponRestriction.PISTOLS_ONLY -> if (activeSlot == WeaponSlot.SECONDARY || !hasSecondary) WeaponSlot.MELEE else WeaponSlot.SECONDARY
         WeaponRestriction.SNIPERS_ONLY,
         WeaponRestriction.SHOTGUNS_ONLY,
         WeaponRestriction.SMGS_ONLY,
@@ -489,14 +808,149 @@ class GameSimulation(
           else -> WeaponSlot.MELEE
         }
         WeaponRestriction.ALL -> when (activeSlot) {
-          WeaponSlot.PRIMARY -> WeaponSlot.SECONDARY
+          WeaponSlot.PRIMARY -> if (hasSecondary) WeaponSlot.SECONDARY else WeaponSlot.MELEE
           WeaponSlot.SECONDARY -> if (hasPrimary) WeaponSlot.PRIMARY else WeaponSlot.MELEE
           WeaponSlot.MELEE -> if (hasPrimary) WeaponSlot.PRIMARY else if (hasSecondary) WeaponSlot.SECONDARY else WeaponSlot.MELEE
-          WeaponSlot.UTILITY -> if (hasPrimary) WeaponSlot.PRIMARY else WeaponSlot.SECONDARY
+          WeaponSlot.UTILITY -> if (hasPrimary) WeaponSlot.PRIMARY else if (hasSecondary) WeaponSlot.SECONDARY else WeaponSlot.MELEE
         }
       }
       if (nextSlot != activeSlot) {
         activeSlot = nextSlot
+        isReloading = false
+        isScoped = false
+        triggerDrawAnimation()
+        soundEngine.playReload()
+        emitHud(force = true)
+      }
+    }
+  }
+
+  fun dropActiveWeapon() {
+    enqueueAction {
+      if (!playerAlive || playerKnockoutTimer > 0f) return@enqueueAction
+      val rule = config.weaponRestriction
+      val wid = activeWeaponId()
+      val eye = playerPos + Vec3(0f, if (isCrouchingInput) 1.02f else 1.54f, 0f)
+      val fwd = lookDirection(playerYaw, playerPitch)
+
+      if (wid == WeaponId.FISTS) return@enqueueAction
+
+      if (wid == WeaponId.HE_GRENADE && hasGrenade) {
+        if (!modInfiniteAmmo) hasGrenade = false
+        grenades += GrenadeEntity(
+          ownerTeam = config.playerTeam,
+          ownerName = localPlayerCallsign,
+          isPlayerOwner = true,
+          pos = eye + fwd * 0.5f,
+          vel = (fwd + Vec3(0f, 0.25f, 0f)).normalized() * 19f,
+        )
+        if (!modInfiniteAmmo) {
+          activeSlot = when {
+            primaryWeapon != null && rule.allowsSlot(WeaponSlot.PRIMARY) -> WeaponSlot.PRIMARY
+            secondaryWeapon != null && rule.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
+            else -> WeaponSlot.MELEE
+          }
+          triggerDrawAnimation()
+        }
+        emitHud(force = true)
+        return@enqueueAction
+      }
+
+      if (wid == WeaponId.KNIFE && hasKnife) {
+        val kSkin = resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)
+        val kModel = kSkin?.knifeModel ?: KnifeModelType.DEFAULT
+        val throwVel = (fwd + Vec3(0f, 0.08f, 0f)).normalized() * 25.5f
+        thrownKnives += ThrownKnifeEntity(
+          id = nextThrownKnifeId++,
+          ownerTeam = config.playerTeam,
+          ownerName = localPlayerCallsign,
+          isPlayerOwner = true,
+          pos = eye + fwd * 0.55f,
+          vel = throwVel,
+          yawDeg = playerYaw,
+          spinDeg = 0f,
+          knifeModel = kModel,
+          skinId = kSkin?.id,
+          skinName = kSkin?.name.orEmpty(),
+          primaryArgb = kSkin?.primaryArgb,
+          accentArgb = kSkin?.accentArgb,
+          glowArgb = kSkin?.glowArgb,
+          effect = kSkin?.effect ?: SkinEffect.NONE,
+        )
+        hasKnife = false
+        preferFistsInMelee = false
+        slotPickedSkins.remove(WeaponSlot.MELEE)
+        isReloading = false
+        isScoped = false
+        inspectAnimTimer = 0f
+        triggerDrawAnimation()
+        soundEngine.playWeaponFire(WeaponId.KNIFE)
+        emitHud(force = true)
+        return@enqueueAction
+      }
+
+      if (activeSlot == WeaponSlot.PRIMARY && primaryWeapon != null) {
+        val pw = primaryWeapon!!
+        val spec = WeaponCatalog.get(pw)
+        val skin = resolveActiveSkin(WeaponSlot.PRIMARY, pw)
+        spawnDroppedWeapon(
+          weaponId = pw,
+          pos = eye + fwd * 0.55f,
+          yawDeg = playerYaw,
+          ammoInMag = magAmmo[pw] ?: spec.magSize,
+          reserveAmmo = reserveAmmo[pw] ?: spec.reserveMax,
+          primaryArgb = skin?.primaryArgb,
+          accentArgb = skin?.accentArgb,
+          skinId = skin?.id,
+          skinName = skin?.name.orEmpty(),
+          glowArgb = skin?.glowArgb,
+          effect = skin?.effect ?: SkinEffect.NONE,
+          dropTimer = 0.75f,
+          vel = fwd * 10.5f + Vec3(0f, 2.2f, 0f),
+          settled = false,
+        )
+        primaryWeapon = null
+        slotPickedSkins.remove(WeaponSlot.PRIMARY)
+        activeSlot = if (secondaryWeapon != null && rule.allowsSlot(WeaponSlot.SECONDARY)) {
+          WeaponSlot.SECONDARY
+        } else {
+          WeaponSlot.MELEE
+        }
+        isReloading = false
+        isScoped = false
+        triggerDrawAnimation()
+        soundEngine.playReload()
+        emitHud(force = true)
+        return@enqueueAction
+      }
+
+      if (activeSlot == WeaponSlot.SECONDARY && secondaryWeapon != null) {
+        val sw = secondaryWeapon!!
+        val spec = WeaponCatalog.get(sw)
+        val skin = resolveActiveSkin(WeaponSlot.SECONDARY, sw)
+        spawnDroppedWeapon(
+          weaponId = sw,
+          pos = eye + fwd * 0.55f,
+          yawDeg = playerYaw,
+          ammoInMag = magAmmo[sw] ?: spec.magSize,
+          reserveAmmo = reserveAmmo[sw] ?: spec.reserveMax,
+          primaryArgb = skin?.primaryArgb,
+          accentArgb = skin?.accentArgb,
+          skinId = skin?.id,
+          skinName = skin?.name.orEmpty(),
+          glowArgb = skin?.glowArgb,
+          effect = skin?.effect ?: SkinEffect.NONE,
+          dropTimer = 0.75f,
+          vel = fwd * 10.0f + Vec3(0f, 2.0f, 0f),
+          settled = false,
+        )
+        secondaryWeapon = null
+        slotPickedSkins.remove(WeaponSlot.SECONDARY)
+        activeSlot = if (primaryWeapon != null && rule.allowsSlot(WeaponSlot.PRIMARY)) {
+          WeaponSlot.PRIMARY
+        } else {
+          WeaponSlot.MELEE
+        }
         isReloading = false
         isScoped = false
         triggerDrawAnimation()
@@ -525,11 +979,19 @@ class GameSimulation(
       when (spec.slot) {
         WeaponSlot.PRIMARY -> {
           primaryWeapon = spec.id
+          slotPickedSkins.remove(WeaponSlot.PRIMARY)
           activeSlot = WeaponSlot.PRIMARY
         }
         WeaponSlot.SECONDARY -> {
           secondaryWeapon = spec.id
+          slotPickedSkins.remove(WeaponSlot.SECONDARY)
           activeSlot = WeaponSlot.SECONDARY
+        }
+        WeaponSlot.MELEE -> {
+          hasKnife = true
+          preferFistsInMelee = false
+          slotPickedSkins.remove(WeaponSlot.MELEE)
+          activeSlot = WeaponSlot.MELEE
         }
         else -> {}
       }
@@ -594,10 +1056,10 @@ class GameSimulation(
   }
 
   fun activeWeaponId(): WeaponId = when (activeSlot) {
-    WeaponSlot.PRIMARY -> primaryWeapon ?: secondaryWeapon
-    WeaponSlot.SECONDARY -> secondaryWeapon
-    WeaponSlot.MELEE -> WeaponId.KNIFE
-    WeaponSlot.UTILITY -> if (hasGrenade) WeaponId.HE_GRENADE else secondaryWeapon
+    WeaponSlot.PRIMARY -> primaryWeapon ?: secondaryWeapon ?: if (hasKnife) WeaponId.KNIFE else WeaponId.FISTS
+    WeaponSlot.SECONDARY -> secondaryWeapon ?: if (hasKnife) WeaponId.KNIFE else WeaponId.FISTS
+    WeaponSlot.MELEE -> if (hasKnife && !preferFistsInMelee) WeaponId.KNIFE else WeaponId.FISTS
+    WeaponSlot.UTILITY -> if (hasGrenade) WeaponId.HE_GRENADE else secondaryWeapon ?: if (hasKnife) WeaponId.KNIFE else WeaponId.FISTS
   }
 
   fun currentFovDeg(): Float {
@@ -630,6 +1092,19 @@ class GameSimulation(
     }
     if (spectatorMode == SpectatorMode.FREE_CAM) {
       return Triple(freeCamPos, freeCamYaw, freeCamPitch)
+    }
+    if (playerDeathCamTimer > 0f && playerRagdoll.active) {
+      val yawRad = playerCorpseYaw * (PI.toFloat() / 180f)
+      val pivot = playerCorpsePos + Vec3(0f, 0.72f, 0f)
+      val desiredOffset = Vec3(-sin(yawRad) * 2.65f, 1.45f, -cos(yawRad) * 2.65f)
+      val desiredDist = desiredOffset.length()
+      val camDir = desiredOffset / desiredDist
+      val wallHit = PhysicsEngine.raycastWorld(pivot, camDir, desiredDist + 0.25f, map, destructibleManager.objects)
+      val clampedDist = if (wallHit != null) (wallHit.distance - 0.25f).coerceAtLeast(0.55f) else desiredDist
+      var camPos = pivot + camDir * clampedDist
+      val floorY = PhysicsEngine.getGroundHeightAt(camPos.x, camPos.z, playerCorpsePos.y, 0.2f, map, destructibleManager.objects)
+      if (camPos.y < floorY + 0.35f) camPos = camPos.copy(y = floorY + 0.35f)
+      return Triple(camPos, playerCorpseYaw, 22f)
     }
     val teammates = bots.filter { it.team == config.playerTeam && it.alive }
     val target = if (teammates.isNotEmpty()) {
@@ -669,14 +1144,35 @@ class GameSimulation(
     if (hitmarkerTimer > 0f) hitmarkerTimer = (hitmarkerTimer - dt).coerceAtLeast(0f)
     if (killRewardTimer > 0f) killRewardTimer = (killRewardTimer - dt).coerceAtLeast(0f)
     if (damageFlashTimer > 0f) damageFlashTimer = (damageFlashTimer - dt).coerceAtLeast(0f)
+    if (knockoutBannerTimer > 0f) knockoutBannerTimer = (knockoutBannerTimer - dt).coerceAtLeast(0f)
     if (drawAnimTimer > 0f) drawAnimTimer = (drawAnimTimer - dt).coerceAtLeast(0f)
-    if (inspectAnimTimer > 0f) inspectAnimTimer = (inspectAnimTimer - dt).coerceAtLeast(0f)
+    if (inspectAnimTimer > 0f) {
+      inspectAnimTimer = (inspectAnimTimer - dt).coerceAtLeast(0f)
+      if (playerAlive && activeWeaponId() == WeaponId.KNIFE &&
+        resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)?.knifeModel == KnifeModelType.FLIP
+      ) {
+        val ip = inspectAnimProgress()
+        if (flipInspectSnapStage < 1 && ip >= 0.22f) {
+          flipInspectSnapStage = 1
+          soundEngine.playKnifeTrick(KnifeModelType.FLIP, isInspect = true)
+        } else if (flipInspectSnapStage < 2 && ip >= 0.67f) {
+          flipInspectSnapStage = 2
+          soundEngine.playKnifeTrick(KnifeModelType.FLIP, isInspect = false)
+        }
+      }
+    } else {
+      flipInspectSnapStage = 0
+    }
     if (fireAnimTimer > 0f) fireAnimTimer = (fireAnimTimer - dt).coerceAtLeast(0f)
     reloadDip = if (isReloading) (reloadDip + dt * 5f).coerceAtMost(1f) else (reloadDip - dt * 6f).coerceAtLeast(0f)
 
     for (rp in remotePlayers) {
       if (rp.hitFlashTimer > 0f) rp.hitFlashTimer = (rp.hitFlashTimer - dt).coerceAtLeast(0f)
-      if (!rp.alive && rp.ragdoll.active) {
+      if (rp.alive && rp.knockoutTimer > 0f) {
+        rp.knockoutTimer = (rp.knockoutTimer - dt).coerceAtLeast(0f)
+        if (rp.knockoutTimer <= 0f) rp.ragdoll = RagdollState()
+      }
+      if ((!rp.alive || rp.knockoutTimer > 0f) && rp.ragdoll.active) {
         rp.pos = PhysicsEngine.stepRagdoll(rp.ragdoll, rp.pos, dt, map, destructibleManager.objects)
       }
       if (!lanClientMode && !rp.alive && config.gameMode == GameMode.DEATHMATCH) {
@@ -699,11 +1195,19 @@ class GameSimulation(
 
     if (!lanClientMode) {
       updatePhaseTimers(dt)
+      updateThrownKnives(dt)
     }
 
     if (playerAlive) {
       updatePlayer(dt)
     } else {
+      if (playerRagdoll.active) {
+        playerDeathAnimProgress = (playerDeathAnimProgress + dt * 2.8f).coerceAtMost(1f)
+        playerCorpsePos = PhysicsEngine.stepRagdoll(playerRagdoll, playerCorpsePos, dt, map, destructibleManager.objects)
+      }
+      if (playerDeathCamTimer > 0f) {
+        playerDeathCamTimer = (playerDeathCamTimer - dt).coerceAtLeast(0f)
+      }
       updateSpectatorOrRespawn(dt)
     }
 
@@ -711,8 +1215,8 @@ class GameSimulation(
       // Client still decays visual effects and steps ragdolls while receiving authoritative state from Host
       for (bot in bots) {
         if (bot.inspectTimer > 0f) bot.inspectTimer = (bot.inspectTimer - dt).coerceAtLeast(0f)
-        if (!bot.alive) {
-          if (bot.deathAnimProgress < 1f) bot.deathAnimProgress = (bot.deathAnimProgress + dt * 2.8f).coerceAtMost(1f)
+        if (!bot.alive || bot.knockoutTimer > 0f) {
+          if (!bot.alive && bot.deathAnimProgress < 1f) bot.deathAnimProgress = (bot.deathAnimProgress + dt * 2.8f).coerceAtMost(1f)
           if (bot.ragdoll.active) {
             bot.pos = PhysicsEngine.stepRagdoll(bot.ragdoll, bot.pos, dt, map, destructibleManager.objects)
           }
@@ -735,11 +1239,11 @@ class GameSimulation(
 
     var activeBotHint = ""
     for (bot in bots) {
-      if (!bot.alive) {
+      if (!bot.alive || bot.knockoutTimer > 0f) {
         if (bot.ragdoll.active) {
           bot.pos = PhysicsEngine.stepRagdoll(bot.ragdoll, bot.pos, dt, map, destructibleManager.objects)
         }
-        if (config.gameMode == GameMode.DEATHMATCH) {
+        if (!bot.alive && config.gameMode == GameMode.DEATHMATCH) {
           bot.respawnTimer -= dt
           if (bot.respawnTimer <= 0f) respawnBot(bot)
         }
@@ -801,6 +1305,10 @@ class GameSimulation(
       (phase == RoundPhase.LIVE || phase == RoundPhase.BOMB_PLANTED)
     ) {
       checkBombDefusalEliminations()
+    } else if (config.gameMode == GameMode.ZOMBIE &&
+      (phase == RoundPhase.ZOMBIE_PREP || phase == RoundPhase.ZOMBIE_WAVE)
+    ) {
+      checkZombieWaveProgress()
     }
 
     hudEmitAccum += dt
@@ -893,10 +1401,28 @@ class GameSimulation(
         phaseTimer -= dt
         if (phaseTimer <= 0f) phaseTimer = 300f
       }
+      RoundPhase.ZOMBIE_PREP -> {
+        phaseTimer -= dt
+        if (phaseTimer <= 0f) {
+          phase = RoundPhase.ZOMBIE_WAVE
+          phaseTimer = 180f
+          soundEngine.playC4Beep()
+          emitHud(force = true)
+        }
+      }
+      RoundPhase.ZOMBIE_WAVE -> {
+        phaseTimer = (phaseTimer - dt).coerceAtLeast(0f)
+      }
     }
   }
 
   private fun updatePlayer(dt: Float) {
+    if (playerKnockoutTimer > 0f) {
+      playerKnockoutTimer = (playerKnockoutTimer - dt).coerceAtLeast(0f)
+      updateAndCollectDroppedWeapons(dt)
+      return
+    }
+
     if (isReloading) {
       reloadTimer -= dt
       val wid = activeWeaponId()
@@ -932,40 +1458,66 @@ class GameSimulation(
       }
     }
 
-    val canMove = phase != RoundPhase.BUY_PHASE
-    var wishX = 0f
-    var wishZ = 0f
-    if (canMove && (abs(moveInputX) > 0.05f || abs(moveInputY) > 0.05f)) {
-      val yawRad = playerYaw * (PI.toFloat() / 180f)
-      val fwdX = sin(yawRad)
-      val fwdZ = cos(yawRad)
-      val rightX = -cos(yawRad)
-      val rightZ = sin(yawRad)
-
-      var dirX = fwdX * moveInputY + rightX * moveInputX
-      var dirZ = fwdZ * moveInputY + rightZ * moveInputX
-      val len = sqrt(dirX * dirX + dirZ * dirZ)
-      if (len > 1f) { dirX /= len; dirZ /= len }
-      val speed = when {
-        isCrouchingInput -> 3.4f
-        isScoped -> 3.8f
-        activeSlot == WeaponSlot.MELEE -> 7.2f
-        else -> 6.3f
+    val canMove = phase != RoundPhase.BUY_PHASE || modFlyMode
+    val speedMult = if (modSpeedBoost) 1.85f else 1.0f
+    if (modFlyMode) {
+      var delta = Vec3()
+      if (canMove) {
+        val fwd3d = lookDirection(playerYaw, playerPitch)
+        val yawRad = playerYaw * (PI.toFloat() / 180f)
+        val right = Vec3(-cos(yawRad), 0f, sin(yawRad))
+        var moveDir = fwd3d * moveInputY + right * moveInputX + Vec3(0f, flyAscendInput, 0f)
+        val len = moveDir.length()
+        if (len > 1f) moveDir /= len
+        if (len > 0.05f) {
+          val flySpeed = 9.5f * speedMult
+          delta = moveDir * (flySpeed * dt)
+        }
       }
-      wishX = dirX * speed * dt
-      wishZ = dirZ * speed * dt
-      walkBobPhase += dt * 11f
-      playerWalkPhase += dt * 11f
-    }
+      val maxBound = (map.halfSize - 1f).coerceAtLeast(10f)
+      playerPos = Vec3(
+        (playerPos.x + delta.x).coerceIn(-maxBound, maxBound),
+        (playerPos.y + delta.y).coerceIn(0f, 28f),
+        (playerPos.z + delta.z).coerceIn(-maxBound, maxBound),
+      )
+      playerVel = Vec3()
+      playerOnGround = false
+    } else {
+      var wishX = 0f
+      var wishZ = 0f
+      if (canMove && (abs(moveInputX) > 0.05f || abs(moveInputY) > 0.05f)) {
+        val yawRad = playerYaw * (PI.toFloat() / 180f)
+        val fwdX = sin(yawRad)
+        val fwdZ = cos(yawRad)
+        val rightX = -cos(yawRad)
+        val rightZ = sin(yawRad)
 
-    val height = if (isCrouchingInput) PhysicsEngine.PLAYER_CROUCH_HEIGHT else PhysicsEngine.PLAYER_HEIGHT
-    val moved = PhysicsEngine.moveAndSlide(
-      playerPos, playerVel, wishX, wishZ,
-      PhysicsEngine.PLAYER_RADIUS, height, dt, map, destructibleManager.objects,
-    )
-    playerPos = moved.pos
-    playerVel = moved.vel
-    playerOnGround = moved.onGround
+        var dirX = fwdX * moveInputY + rightX * moveInputX
+        var dirZ = fwdZ * moveInputY + rightZ * moveInputX
+        val len = sqrt(dirX * dirX + dirZ * dirZ)
+        if (len > 1f) { dirX /= len; dirZ /= len }
+        val baseSpeed = when {
+          isCrouchingInput -> 3.4f
+          isScoped -> 3.8f
+          activeSlot == WeaponSlot.MELEE -> 7.2f
+          else -> 6.3f
+        }
+        val speed = baseSpeed * speedMult
+        wishX = dirX * speed * dt
+        wishZ = dirZ * speed * dt
+        walkBobPhase += dt * 11f * (if (modSpeedBoost) 1.35f else 1f)
+        playerWalkPhase += dt * 11f * (if (modSpeedBoost) 1.35f else 1f)
+      }
+
+      val height = if (isCrouchingInput) PhysicsEngine.PLAYER_CROUCH_HEIGHT else PhysicsEngine.PLAYER_HEIGHT
+      val moved = PhysicsEngine.moveAndSlide(
+        playerPos, playerVel, wishX, wishZ,
+        PhysicsEngine.PLAYER_RADIUS, height, dt, map, destructibleManager.objects,
+      )
+      playerPos = moved.pos
+      playerVel = moved.vel
+      playerOnGround = moved.onGround
+    }
 
     updateAndCollectDroppedWeapons(dt)
 
@@ -980,7 +1532,7 @@ class GameSimulation(
           hasBomb = false
           plantedBomb = PlantedBomb(playerPos + Vec3(0f, 0.1f, 0f), if (inSiteA) "A" else "B")
           phase = RoundPhase.BOMB_PLANTED
-          playerCash = (playerCash + 300).coerceAtMost(16000)
+          playerCash = (playerCash + 300).coerceAtMost(maxOf(16000, playerCash))
           soundEngine.playC4Beep()
           emitHud(force = true)
         }
@@ -992,7 +1544,7 @@ class GameSimulation(
         if (plantDefuseProgress >= 1f) {
           plantDefuseProgress = 0f
           bomb.isDefused = true
-          playerCash = (playerCash + 300).coerceAtMost(16000)
+          playerCash = (playerCash + 300).coerceAtMost(maxOf(16000, playerCash))
           endRound(Team.CT, "Bomb Defused")
         }
       } else {
@@ -1011,7 +1563,7 @@ class GameSimulation(
       !isReloading &&
       fireCooldown <= 0f &&
       activeSlot != WeaponSlot.UTILITY &&
-      (widForAuto == WeaponId.KNIFE || (magAmmo[widForAuto] ?: 0) > 0)
+      (widForAuto == WeaponId.KNIFE || widForAuto == WeaponId.FISTS || (magAmmo[widForAuto] ?: 0) > 0)
     ) {
       val eye = playerPos + Vec3(0f, if (isCrouchingInput) 1.02f else 1.58f, 0f)
       val dir = lookDirection(playerYaw, playerPitch)
@@ -1041,8 +1593,8 @@ class GameSimulation(
 
       if (wid == WeaponId.HE_GRENADE) {
         if (hasGrenade) {
-          hasGrenade = false
-          fireCooldown = spec.fireIntervalSec
+          if (!modInfiniteAmmo) hasGrenade = false
+          fireCooldown = if (modRapidFire) 0.14f else spec.fireIntervalSec
           currentFireAnimDuration = fireAnimDurationFor(wid)
           fireAnimTimer = currentFireAnimDuration
           attackVariant = (attackVariant + 1) % 3
@@ -1053,22 +1605,56 @@ class GameSimulation(
           } else {
             grenades += GrenadeEntity(config.playerTeam, localPlayerCallsign, true, eye + dir * 0.5f, (dir + Vec3(0f, 0.25f, 0f)).normalized() * 20f)
           }
-          activeSlot = when {
-            primaryWeapon != null && config.weaponRestriction.allowsSlot(WeaponSlot.PRIMARY) -> WeaponSlot.PRIMARY
-            config.weaponRestriction.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
-            else -> WeaponSlot.MELEE
+          if (!modInfiniteAmmo) {
+            activeSlot = when {
+              primaryWeapon != null && config.weaponRestriction.allowsSlot(WeaponSlot.PRIMARY) -> WeaponSlot.PRIMARY
+              secondaryWeapon != null && config.weaponRestriction.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
+              else -> WeaponSlot.MELEE
+            }
           }
           emitHud(force = true)
         }
         return
       }
 
-      val skin = equippedSkins[wid]
+      val skin = resolveActiveSkin(activeSlot, wid)
       val skinEffect = skin?.effect ?: SkinEffect.NONE
 
+      if (wid == WeaponId.FISTS) {
+        fireCooldown = if (modRapidFire) 0.12f else spec.fireIntervalSec
+        weaponRecoil = if (modNoRecoil) 0f else 0.45f
+        currentFireAnimDuration = fireAnimDurationFor(wid)
+        fireAnimTimer = currentFireAnimDuration
+        attackVariant = (attackVariant + 1) % 2
+        soundEngine.playWeaponFire(WeaponId.FISTS)
+        val eye = playerPos + Vec3(0f, if (isCrouchingInput) 1.02f else 1.58f, 0f)
+        val dir = lookDirection(playerYaw, playerPitch)
+        if (lanClientMode) {
+          onLocalShotFired?.invoke(eye, dir, wid, false)
+        }
+        val hit = PhysicsEngine.raycastShot(
+          eye, dir, spec.range, config.playerTeam, null, false,
+          playerPos, isCrouchingInput, bots, map, destructibleManager.objects, remotePlayers,
+        )
+        if (hit != null) {
+          val hitPerson = hit.botId != null || hit.remoteClientId != null
+          if (lanClientMode) {
+            if (hitPerson) {
+              hitmarkerTimer = 0.22f
+              hitmarkerHeadshot = false
+              soundEngine.playFistHit(knockout = false)
+              destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false, isBlood = true)
+            }
+          } else {
+            applyFistHitResult(hit, localPlayerCallsign, config.playerTeam, isPlayerAttacker = true, hitDir = dir)
+          }
+        }
+        return
+      }
+
       if (wid == WeaponId.KNIFE) {
-        fireCooldown = spec.fireIntervalSec
-        weaponRecoil = 0.8f
+        fireCooldown = if (modRapidFire) minOf(spec.fireIntervalSec, 0.08f) else spec.fireIntervalSec
+        weaponRecoil = if (modNoRecoil) 0f else 0.8f
         currentFireAnimDuration = fireAnimDurationFor(wid)
         fireAnimTimer = currentFireAnimDuration
         attackVariant = (attackVariant + 1) % 3
@@ -1094,65 +1680,87 @@ class GameSimulation(
               destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false, isBlood = true)
             }
           } else {
-            applyHitResult(hit, spec.damage, spec.displayName, localPlayerCallsign, config.playerTeam, true, weaponCategory = spec.category, shotDir = dir)
+            val dmg = if (modOneHitKill) 9999 else spec.damage
+            applyHitResult(hit, dmg, spec.displayName, localPlayerCallsign, config.playerTeam, true, weaponCategory = spec.category, shotDir = dir)
           }
         }
         return
       }
 
       val curMag = magAmmo[wid] ?: 0
-      if (curMag <= 0) {
+      if (!modInfiniteAmmo && curMag <= 0) {
         requestReload()
         return
       }
 
-      magAmmo[wid] = curMag - 1
-      fireCooldown = spec.fireIntervalSec
+      if (modInfiniteAmmo) {
+        magAmmo[wid] = spec.magSize
+        reserveAmmo[wid] = spec.reserveMax
+      } else {
+        magAmmo[wid] = curMag - 1
+      }
+      fireCooldown = if (modRapidFire) minOf(spec.fireIntervalSec, 0.06f) else spec.fireIntervalSec
       currentFireAnimDuration = fireAnimDurationFor(wid)
       fireAnimTimer = currentFireAnimDuration
       attackVariant = (attackVariant + 1) % 3
-      weaponRecoil = (weaponRecoil + spec.recoilKick * 0.35f).coerceAtMost(1.8f)
+      if (modNoRecoil) {
+        weaponRecoil = 0f
+      } else {
+        weaponRecoil = (weaponRecoil + spec.recoilKick * 0.35f).coerceAtMost(1.8f)
+        playerPitch = (playerPitch - spec.recoilKick * 0.45f).coerceIn(-82f, 82f)
+      }
       muzzleFlashTimer = 0.06f
-      playerPitch = (playerPitch - spec.recoilKick * 0.45f).coerceIn(-82f, 82f)
       soundEngine.playWeaponFire(wid)
 
       val eye = playerPos + Vec3(0f, if (isCrouchingInput) 1.02f else 1.58f, 0f)
       val baseDir = lookDirection(playerYaw, playerPitch)
-      val spread = if (isScoped) spec.baseSpread * 0.22f else spec.baseSpread
+      val spread = when {
+        modNoRecoil -> 0f
+        isScoped -> spec.baseSpread * 0.22f
+        else -> spec.baseSpread
+      }
       val tracerColor = if (skinEffect != SkinEffect.NONE) skinEffect.particleColorArgb else 0xFFFDE047L
 
       if (lanClientMode) {
         onLocalShotFired?.invoke(eye, baseDir, wid, isScoped)
       }
 
+      val shotDmg = if (modOneHitKill) 9999 else spec.damage
       repeat(spec.pellets) {
         val shotDir = applySpread(baseDir, spread)
-        val hit = PhysicsEngine.raycastShot(
-          eye, shotDir, spec.range, config.playerTeam, null, false,
+        val trace = PhysicsEngine.raycastShotPenetrating(
+          eye, shotDir, spec.range, spec.penetrationPower, config.playerTeam, null, false,
           playerPos, isCrouchingInput, bots, map, destructibleManager.objects, remotePlayers,
         )
-        val endPt = hit?.point ?: (eye + shotDir * 85f)
-        destructibleManager.addTracer(eye + baseDir * 0.7f - Vec3(0f, 0.1f, 0f), endPt, tracerColor)
-        if (hit != null) {
+        destructibleManager.addTracer(eye + baseDir * 0.7f - Vec3(0f, 0.1f, 0f), trace.endPoint, tracerColor)
+        for (sHit in trace.surfaceHits) {
           if (skinEffect != SkinEffect.NONE) {
-            spawnSkinEffectSparks(hit.point, hit.normal, skinEffect)
+            spawnSkinEffectSparks(sHit.point, sHit.normal, skinEffect)
           }
           if (lanClientMode) {
-            if (hit.botId != null || hit.remoteClientId != null) {
-              hitmarkerTimer = 0.22f
-              hitmarkerHeadshot = hit.isHeadshot
-              soundEngine.playHitmarker(hit.isHeadshot)
-              destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false, isBlood = true)
-            } else {
-              destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = hit.destructibleId != null)
-            }
+            destructibleManager.spawnImpactSparks(sHit.point, sHit.normal, isWood = sHit.destructibleId != null)
           } else {
-            applyHitResult(hit, spec.damage, spec.displayName, localPlayerCallsign, config.playerTeam, true, weaponCategory = spec.category, shotDir = shotDir)
+            applyHitResult(sHit, shotDmg, spec.displayName, localPlayerCallsign, config.playerTeam, true, weaponCategory = spec.category, shotDir = shotDir)
+          }
+        }
+        val actorHit = trace.actorHit
+        if (actorHit != null) {
+          if (skinEffect != SkinEffect.NONE) {
+            spawnSkinEffectSparks(actorHit.point, actorHit.normal, skinEffect)
+          }
+          if (lanClientMode) {
+            hitmarkerTimer = 0.22f
+            hitmarkerHeadshot = actorHit.isHeadshot
+            soundEngine.playHitmarker(actorHit.isHeadshot)
+            destructibleManager.spawnImpactSparks(actorHit.point, actorHit.normal, isWood = false, isBlood = true)
+          } else {
+            val penDmg = if (modOneHitKill) shotDmg else (shotDmg * trace.damageScale).toInt().coerceAtLeast(1)
+            applyHitResult(actorHit, penDmg, spec.displayName, localPlayerCallsign, config.playerTeam, true, weaponCategory = spec.category, shotDir = shotDir)
           }
         }
       }
 
-      if ((magAmmo[wid] ?: 0) == 0 && (reserveAmmo[wid] ?: 0) > 0) {
+      if (!modInfiniteAmmo && (magAmmo[wid] ?: 0) == 0 && (reserveAmmo[wid] ?: 0) > 0) {
         isReloading = true
         currentReloadDuration = spec.reloadSec
         reloadTimer = spec.reloadSec
@@ -1203,6 +1811,33 @@ class GameSimulation(
   }
 
   private fun handleBotShot(bot: BotEntity, origin: Vec3, dir: Vec3) {
+    if (bot.isZombie) {
+      val dist = origin.dist(currentCameraPosYawPitch().first)
+      val vol = (1f - dist / 60f).coerceIn(0.10f, 0.80f)
+      soundEngine.playFistHit(knockout = bot.isZombieBoss)
+      val hit = PhysicsEngine.raycastShot(
+        origin, dir, 2.55f, bot.team, bot.id,
+        playerAlive && bot.team != config.playerTeam,
+        playerPos, isCrouchingInput, bots, map, destructibleManager.objects, remotePlayers,
+      )
+      if (hit != null) {
+        val clawDmg = ((if (bot.isZombieBoss) 26 else 15) + (bot.zombieWaveLevel - 1) * 3).coerceAtMost(36)
+        val clawName = if (currentLanguage == AppLanguage.RU) "Когти зомби" else "Zombie Claws"
+        applyHitResult(
+          hit = hit,
+          baseDamage = clawDmg,
+          weaponName = clawName,
+          attackerName = bot.name,
+          attackerTeam = bot.team,
+          isPlayerAttacker = false,
+          attackerBot = bot,
+          weaponCategory = WeaponCategory.MELEE,
+          shotDir = dir,
+        )
+      }
+      return
+    }
+
     val spec = WeaponCatalog.get(bot.weaponId)
     val dist = origin.dist(currentCameraPosYawPitch().first)
     val vol = (1f - dist / 75f).coerceIn(0.08f, 0.75f)
@@ -1211,17 +1846,21 @@ class GameSimulation(
     val spread = spec.baseSpread * config.botDifficulty.spreadMult
     repeat(spec.pellets) {
       val shotDir = applySpread(dir, spread)
-      val hit = PhysicsEngine.raycastShot(
-        origin, shotDir, spec.range, bot.team, bot.id,
+      val trace = PhysicsEngine.raycastShotPenetrating(
+        origin, shotDir, spec.range, spec.penetrationPower, bot.team, bot.id,
         playerAlive && bot.team != config.playerTeam,
         playerPos, isCrouchingInput, bots, map, destructibleManager.objects, remotePlayers,
       )
       if (spec.category != WeaponCategory.MELEE) {
-        val endPt = hit?.point ?: (origin + shotDir * 80f)
-        destructibleManager.addTracer(origin + dir * 0.6f, endPt, 0xFFFCA5A5L)
+        destructibleManager.addTracer(origin + dir * 0.6f, trace.endPoint, 0xFFFCA5A5L)
       }
-      if (hit != null) {
-        applyHitResult(hit, spec.damage, spec.displayName, bot.name, bot.team, false, bot, weaponCategory = spec.category, shotDir = shotDir)
+      for (sHit in trace.surfaceHits) {
+        applyHitResult(sHit, spec.damage, spec.displayName, bot.name, bot.team, false, bot, weaponCategory = spec.category, shotDir = shotDir)
+      }
+      val actorHit = trace.actorHit
+      if (actorHit != null) {
+        val penDmg = (spec.damage * trace.damageScale).toInt().coerceAtLeast(1)
+        applyHitResult(actorHit, penDmg, spec.displayName, bot.name, bot.team, false, bot, weaponCategory = spec.category, shotDir = shotDir)
       }
     }
   }
@@ -1278,6 +1917,7 @@ class GameSimulation(
         attackerTeam = attackerTeam,
         weaponName = weaponName,
         isHeadshot = hit.isHeadshot,
+        isWallbang = hit.isWallbang,
         isPlayerAttacker = isPlayerAttacker,
         attackerBot = attackerBot,
         attackerRemoteId = attackerRemoteId,
@@ -1319,15 +1959,17 @@ class GameSimulation(
         attackerTeam = attackerTeam,
         weaponName = weaponName,
         isHeadshot = hit.isHeadshot,
+        isWallbang = hit.isWallbang,
         attackerBot = attackerBot,
         attackerRemoteId = attackerRemoteId,
         weaponCategory = weaponCategory,
+        hitDir = shotDir,
       )
     } else {
       val victim = bots.find { it.id == targetId } ?: return
       if (!victim.alive) return
       destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false, isBlood = true)
-      damageBot(victim, dmg, attackerName, attackerTeam, weaponName, hit.isHeadshot, isPlayerAttacker, attackerBot, weaponCategory, shotDir)
+      damageBot(victim, dmg, attackerName, attackerTeam, weaponName, hit.isHeadshot, isPlayerAttacker, attackerBot, weaponCategory, shotDir, isWallbang = hit.isWallbang)
       if (!victim.alive && attackerRemoteId != null) {
         remotePlayers.firstOrNull { it.clientId == attackerRemoteId }?.let { it.kills++ }
       }
@@ -1374,6 +2016,7 @@ class GameSimulation(
     attackerTeam: Team,
     weaponName: String,
     isHeadshot: Boolean,
+    isWallbang: Boolean = false,
     isPlayerAttacker: Boolean,
     attackerBot: BotEntity? = null,
     attackerRemoteId: String? = null,
@@ -1410,7 +2053,7 @@ class GameSimulation(
       if (isPlayerAttacker) {
         playerKills++
         lastKillCashBonus = cashBonus
-        playerCash = (playerCash + cashBonus).coerceAtMost(16000)
+        playerCash = (playerCash + cashBonus).coerceAtMost(maxOf(16000, playerCash))
         sessionScEarned += KILL_REWARD_SC
         killRewardTimer = 1.6f
         onPlayerKill(KILL_REWARD_SC)
@@ -1422,8 +2065,350 @@ class GameSimulation(
         }
         attackerRemoteId?.let { rid -> remotePlayers.firstOrNull { it.clientId == rid }?.let { it.kills++ } }
       }
-      pushKillFeed(attackerName, attackerTeam, rp.name, rp.team, weaponName, isHeadshot)
+      pushKillFeed(attackerName, attackerTeam, rp.name, rp.team, weaponName, isHeadshot, isWallbang = isWallbang)
     }
+  }
+
+  private fun applyFistHitResult(
+    hit: com.example.strikeforce.model.RayHit,
+    attackerName: String,
+    attackerTeam: Team,
+    isPlayerAttacker: Boolean,
+    attackerBot: BotEntity? = null,
+    attackerRemoteId: String? = null,
+    hitDir: Vec3 = Vec3(0f, 0f, 1f),
+  ) {
+    val dId = hit.destructibleId
+    if (dId != null) {
+      pendingExplosionRemoteId = attackerRemoteId
+      try {
+        destructibleManager.applyDamage(
+          objectId = dId,
+          damage = 15,
+          hitPoint = hit.point,
+          hitNormal = hit.normal,
+          attackerName = attackerName,
+          attackerTeam = attackerTeam,
+          isPlayerAttacker = isPlayerAttacker,
+          map = map,
+          onExplosionDamage = ::applyExplosionSplash,
+          onExplosionSound = { soundEngine.playExplosion(0.95f) },
+        )
+      } finally {
+        pendingExplosionRemoteId = null
+      }
+      return
+    }
+
+    val remoteVictimId = hit.remoteClientId
+    if (remoteVictimId != null) {
+      val rp = remotePlayers.firstOrNull { it.clientId == remoteVictimId } ?: return
+      if (!rp.alive || rp.team == attackerTeam) return
+      destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false, isBlood = true)
+      applyFistHitToRemotePlayer(rp, attackerName, attackerTeam, isPlayerAttacker, attackerBot, attackerRemoteId, hitDir)
+      return
+    }
+
+    val targetId = hit.botId
+    if (targetId == null) {
+      destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false)
+      return
+    }
+
+    if (targetId == -1) {
+      if (isPlayerAttacker) return
+      damagePlayer(
+        rawDmg = 10,
+        attackerName = attackerName,
+        attackerTeam = attackerTeam,
+        weaponName = "Fists",
+        isHeadshot = false,
+        attackerBot = attackerBot,
+        attackerRemoteId = attackerRemoteId,
+        weaponCategory = WeaponCategory.MELEE,
+        hitDir = hitDir,
+      )
+      return
+    }
+
+    val victim = bots.find { it.id == targetId } ?: return
+    if (!victim.alive) return
+    destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false, isBlood = true)
+    applyFistHitToBot(victim, attackerName, attackerTeam, isPlayerAttacker, attackerBot, attackerRemoteId, hitDir)
+  }
+
+  private fun applyFistHitToRemotePlayer(
+    rp: RemoteLanPlayer,
+    attackerName: String,
+    attackerTeam: Team,
+    isPlayerAttacker: Boolean,
+    attackerBot: BotEntity?,
+    attackerRemoteId: String?,
+    hitDir: Vec3,
+  ) {
+    if (!rp.alive) return
+    val dmg = if (isPlayerAttacker && modOneHitKill) 9999 else 10
+    rp.fistHitsTaken++
+    rp.hp = (rp.hp - dmg).coerceAtLeast(0)
+    rp.hitFlashTimer = 0.18f
+
+    if (rp.hp <= 0) {
+      rp.hp = 0
+      rp.knockoutTimer = 0f
+      rp.fistHitsTaken = 0
+      rp.alive = false
+      rp.deaths++
+      startRagdoll(rp.ragdoll, hitDir, isHeadshot = true, weaponCategory = WeaponCategory.MELEE)
+      if (isPlayerAttacker) {
+        hitmarkerTimer = 0.25f
+        hitmarkerHeadshot = true
+        soundEngine.playFistHit(knockout = true)
+      }
+      val rSpec = WeaponCatalog.get(rp.weaponId)
+      if ((rSpec.slot == WeaponSlot.PRIMARY || rSpec.slot == WeaponSlot.SECONDARY) && config.weaponRestriction.allows(rp.weaponId)) {
+        val floorY = PhysicsEngine.getGroundHeightAt(rp.pos.x, rp.pos.z, rp.pos.y, 0.2f, map, destructibleManager.objects)
+        spawnDroppedWeapon(
+          weaponId = rp.weaponId,
+          pos = Vec3(rp.pos.x, floorY + 0.08f, rp.pos.z),
+          yawDeg = rp.yaw,
+          ammoInMag = rSpec.magSize,
+          reserveAmmo = rSpec.reserveMax,
+          primaryArgb = rp.primaryArgb,
+          accentArgb = rp.accentArgb,
+          knifeModel = rp.knifeModel,
+        )
+      }
+      if (config.gameMode == GameMode.DEATHMATCH) {
+        rp.respawnTimer = 2.2f
+      }
+      val cashBonus = cashRewardFor(WeaponCategory.MELEE)
+      if (isPlayerAttacker) {
+        playerKills++
+        lastKillCashBonus = cashBonus
+        playerCash = (playerCash + cashBonus).coerceAtMost(maxOf(16000, playerCash))
+        sessionScEarned += KILL_REWARD_SC
+        killRewardTimer = 1.6f
+        onPlayerKill(KILL_REWARD_SC)
+      } else {
+        attackerBot?.let {
+          it.kills++
+          it.cash = (it.cash + cashBonus).coerceAtMost(16000)
+        }
+        attackerRemoteId?.let { rid -> remotePlayers.firstOrNull { it.clientId == rid }?.let { it.kills++ } }
+      }
+      pushKillFeed(attackerName, attackerTeam, rp.name, rp.team, "Fists", isHeadshot = false)
+      emitHud(force = true)
+      return
+    }
+
+    val isKnockout = rp.fistHitsTaken % 5 == 0
+    if (isKnockout) {
+      rp.knockoutTimer = 3.5f
+      startRagdoll(rp.ragdoll, hitDir, isHeadshot = true, weaponCategory = WeaponCategory.MELEE)
+      if (isPlayerAttacker) {
+        hitmarkerTimer = 0.28f
+        hitmarkerHeadshot = true
+        knockoutBannerTimer = 1.8f
+        knockoutBannerTarget = rp.name
+        soundEngine.playFistHit(knockout = true)
+        emitHud(force = true)
+      }
+    } else if (isPlayerAttacker) {
+      hitmarkerTimer = 0.20f
+      hitmarkerHeadshot = false
+      soundEngine.playFistHit(knockout = false)
+    }
+  }
+
+  private fun applyFistHitToBot(
+    victim: BotEntity,
+    attackerName: String,
+    attackerTeam: Team,
+    isPlayerAttacker: Boolean,
+    attackerBot: BotEntity?,
+    attackerRemoteId: String?,
+    hitDir: Vec3,
+  ) {
+    if (!victim.alive) return
+    val dmg = if (isPlayerAttacker && modOneHitKill) 9999 else 10
+    victim.fistHitsTaken++
+    victim.hp = (victim.hp - dmg).coerceAtLeast(0)
+    victim.hitFlashTimer = 0.16f
+
+    if (victim.hp <= 0) {
+      if (isPlayerAttacker) {
+        hitmarkerTimer = 0.25f
+        hitmarkerHeadshot = true
+        soundEngine.playFistHit(knockout = true)
+      }
+      finishBotDeath(
+        victim = victim,
+        attackerName = attackerName,
+        attackerTeam = attackerTeam,
+        weaponName = "Fists",
+        isHeadshot = false,
+        isPlayerAttacker = isPlayerAttacker,
+        attackerBot = attackerBot,
+        weaponCategory = WeaponCategory.MELEE,
+        hitDir = hitDir,
+      )
+      if (!victim.alive && attackerRemoteId != null) {
+        remotePlayers.firstOrNull { it.clientId == attackerRemoteId }?.let { it.kills++ }
+      }
+      emitHud(force = true)
+      return
+    }
+
+    val isKnockout = victim.fistHitsTaken % 5 == 0
+    if (isKnockout) {
+      victim.knockoutTimer = 3.5f
+      victim.isReloading = false
+      victim.actionTimer = 0f
+      startRagdoll(victim.ragdoll, hitDir, isHeadshot = true, weaponCategory = WeaponCategory.MELEE)
+      if (isPlayerAttacker) {
+        hitmarkerTimer = 0.28f
+        hitmarkerHeadshot = true
+        knockoutBannerTimer = 1.8f
+        knockoutBannerTarget = victim.name
+        soundEngine.playFistHit(knockout = true)
+        emitHud(force = true)
+      }
+    } else if (isPlayerAttacker) {
+      hitmarkerTimer = 0.20f
+      hitmarkerHeadshot = false
+      soundEngine.playFistHit(knockout = false)
+    }
+  }
+
+  private fun updateThrownKnives(dt: Float) {
+    if (thrownKnives.isEmpty()) return
+    val toRemove = ArrayList<ThrownKnifeEntity>()
+    for (tk in thrownKnives) {
+      tk.life -= dt
+      val prevPos = tk.pos
+      tk.vel = tk.vel.copy(y = tk.vel.y - 11.5f * dt)
+      tk.spinDeg = (tk.spinDeg + 920f * dt) % 360f
+      val stepVec = tk.vel * dt
+      val stepDist = stepVec.length()
+      if (stepDist > 1e-4f) {
+        val dir = stepVec / stepDist
+        val hit = PhysicsEngine.raycastShot(
+          origin = prevPos,
+          dir = dir,
+          maxDist = stepDist + 0.14f,
+          shooterTeam = tk.ownerTeam,
+          ignoreBotId = null,
+          canHitPlayer = !tk.isPlayerOwner && playerAlive && tk.ownerTeam != config.playerTeam,
+          playerPos = playerPos,
+          playerCrouching = isCrouchingInput,
+          bots = bots,
+          map = map,
+          destructibles = destructibleManager.objects,
+          remotePlayers = remotePlayers,
+        )
+        if (hit != null) {
+          val hitPerson = hit.botId != null || hit.remoteClientId != null
+          if (hitPerson) {
+            val dmg = if (tk.isPlayerOwner && modOneHitKill) 9999 else 65
+            applyHitResult(
+              hit = hit,
+              baseDamage = dmg,
+              weaponName = WeaponCatalog.get(WeaponId.KNIFE).displayName,
+              attackerName = tk.ownerName,
+              attackerTeam = tk.ownerTeam,
+              isPlayerAttacker = tk.isPlayerOwner,
+              weaponCategory = WeaponCategory.MELEE,
+              shotDir = dir,
+            )
+            if (tk.effect != SkinEffect.NONE) {
+              spawnSkinEffectSparks(hit.point, hit.normal, tk.effect)
+            }
+          } else if (hit.destructibleId != null) {
+            destructibleManager.applyDamage(
+              objectId = hit.destructibleId,
+              damage = 45,
+              hitPoint = hit.point,
+              hitNormal = hit.normal,
+              attackerName = tk.ownerName,
+              attackerTeam = tk.ownerTeam,
+              isPlayerAttacker = tk.isPlayerOwner,
+              map = map,
+              onExplosionDamage = ::applyExplosionSplash,
+              onExplosionSound = { soundEngine.playExplosion(0.95f) },
+            )
+          } else {
+            destructibleManager.spawnImpactSparks(hit.point, hit.normal, isWood = false)
+            soundEngine.playHitmarker(false)
+          }
+          val dropPt = hit.point + hit.normal * 0.20f
+          val floorY = PhysicsEngine.getGroundHeightAt(dropPt.x, dropPt.z, dropPt.y, 0.15f, map, destructibleManager.objects)
+          spawnDroppedWeapon(
+            weaponId = WeaponId.KNIFE,
+            pos = Vec3(dropPt.x, maxOf(dropPt.y, floorY + 0.10f), dropPt.z),
+            yawDeg = tk.yawDeg,
+            ammoInMag = 0,
+            reserveAmmo = 0,
+            primaryArgb = tk.primaryArgb,
+            accentArgb = tk.accentArgb,
+            dropTimer = 0.25f,
+            skinId = tk.skinId,
+            skinName = tk.skinName,
+            glowArgb = tk.glowArgb,
+            effect = tk.effect,
+            knifeModel = tk.knifeModel,
+            vel = (hit.normal * 2.1f) + Vec3(0f, 1.5f, 0f),
+            settled = false,
+          )
+          toRemove.add(tk)
+          continue
+        }
+        tk.pos = prevPos + stepVec
+      }
+      if (tk.life <= 0f) {
+        val floorY = PhysicsEngine.getGroundHeightAt(tk.pos.x, tk.pos.z, tk.pos.y, 0.15f, map, destructibleManager.objects)
+        spawnDroppedWeapon(
+          weaponId = WeaponId.KNIFE,
+          pos = Vec3(tk.pos.x, floorY + 0.08f, tk.pos.z),
+          yawDeg = tk.yawDeg,
+          ammoInMag = 0,
+          reserveAmmo = 0,
+          primaryArgb = tk.primaryArgb,
+          accentArgb = tk.accentArgb,
+          dropTimer = 0.20f,
+          skinId = tk.skinId,
+          skinName = tk.skinName,
+          glowArgb = tk.glowArgb,
+          effect = tk.effect,
+          knifeModel = tk.knifeModel,
+          settled = true,
+        )
+        toRemove.add(tk)
+      }
+    }
+    if (toRemove.isNotEmpty()) {
+      thrownKnives.removeAll(toRemove)
+    }
+  }
+
+  private fun activatePlayerCorpse(
+    hitDir: Vec3,
+    isHeadshot: Boolean,
+    weaponCategory: WeaponCategory,
+  ) {
+    playerCorpsePos = playerPos
+    playerCorpseYaw = playerYaw
+    playerCorpsePitch = playerPitch
+    playerCorpseCrouching = isCrouchingInput
+    val wid = activeWeaponId()
+    val activeSkin = resolveActiveSkin(activeSlot, wid)
+    val knifeSkin = resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)
+    playerCorpseWeaponId = wid
+    playerCorpsePrimaryArgb = activeSkin?.primaryArgb
+    playerCorpseAccentArgb = activeSkin?.accentArgb
+    playerCorpseKnifeModel = knifeSkin?.knifeModel ?: KnifeModelType.DEFAULT
+    playerDeathAnimProgress = 0f
+    playerDeathCamTimer = if (config.gameMode == GameMode.DEATHMATCH) 2.2f else 1.8f
+    startRagdoll(playerRagdoll, hitDir, isHeadshot, weaponCategory)
   }
 
   private fun damagePlayer(
@@ -1432,24 +2417,40 @@ class GameSimulation(
     attackerTeam: Team,
     weaponName: String,
     isHeadshot: Boolean,
+    isWallbang: Boolean = false,
     attackerBot: BotEntity? = null,
     attackerRemoteId: String? = null,
     weaponCategory: WeaponCategory = WeaponCategory.RIFLE,
+    hitDir: Vec3 = lookDirection(playerYaw, playerPitch) * -1f,
   ) {
-    if (!playerAlive) return
-    val absorbFrac = if (weaponCategory == WeaponCategory.SNIPER && attackerBot == null) 0.08f else 0.35f
-    val absorbed = if (playerArmor > 0) (rawDmg * absorbFrac).toInt().coerceAtMost(playerArmor) else 0
-    playerArmor -= absorbed
-    var hpDmg = (rawDmg - absorbed).coerceAtLeast(1)
-    if (attackerBot != null) {
+    if (!playerAlive || modGodMode) return
+    val isFistsAttack = weaponName == "Fists"
+    var hpDmg = if (isFistsAttack) {
+      rawDmg.coerceAtLeast(1)
+    } else {
+      val absorbFrac = if (weaponCategory == WeaponCategory.SNIPER && attackerBot == null) 0.08f else 0.35f
+      val absorbed = if (playerArmor > 0) (rawDmg * absorbFrac).toInt().coerceAtMost(playerArmor) else 0
+      playerArmor -= absorbed
+      (rawDmg - absorbed).coerceAtLeast(1)
+    }
+    if (attackerBot != null && !isFistsAttack) {
       hpDmg = hpDmg.coerceAtMost(config.botDifficulty.maxPlayerDmgPerShot)
     }
     playerHp -= hpDmg
     damageFlashTimer = 0.28f
+    if (isFistsAttack && playerHp > 0) {
+      playerFistHitsTaken++
+      if (playerFistHitsTaken % 5 == 0) {
+        playerKnockoutTimer = 3.5f
+        emitHud(force = true)
+      }
+    }
 
     if (playerHp <= 0) {
       playerHp = 0
       playerAlive = false
+      playerKnockoutTimer = 0f
+      playerFistHitsTaken = 0
       isScoped = false
       playerDeaths++
       playerDiedLastLife = true
@@ -1464,14 +2465,15 @@ class GameSimulation(
       attackerRemoteId?.let { rid ->
         remotePlayers.firstOrNull { it.clientId == rid }?.let { it.kills++ }
       }
-      pushKillFeed(attackerName, attackerTeam, localPlayerCallsign, config.playerTeam, weaponName, isHeadshot)
+      pushKillFeed(attackerName, attackerTeam, localPlayerCallsign, config.playerTeam, weaponName, isHeadshot, isWallbang = isWallbang)
 
+      activatePlayerCorpse(hitDir, isHeadshot, weaponCategory)
       dropPlayerWeaponsOnDeath()
       resetPlayerToPistolOnly()
 
       if (hasBomb) {
         hasBomb = false
-        bots.firstOrNull { it.alive && it.team == Team.T }?.hasBomb = true
+        bots.filter { it.alive && it.team == Team.T }.randomOrNull()?.hasBomb = true
       }
       if (config.gameMode == GameMode.DEATHMATCH) {
         playerRespawnTimer = 2.2f
@@ -1488,7 +2490,7 @@ class GameSimulation(
     primaryWeapon?.let { pw ->
       if (config.weaponRestriction.allows(pw)) {
         val pSpec = WeaponCatalog.get(pw)
-        val skin = equippedSkins[pw]
+        val skin = resolveActiveSkin(WeaponSlot.PRIMARY, pw)
         spawnDroppedWeapon(
           weaponId = pw,
           pos = Vec3(playerPos.x + 0.34f, floorY + 0.08f, playerPos.z - 0.16f),
@@ -1497,22 +2499,31 @@ class GameSimulation(
           reserveAmmo = reserveAmmo[pw] ?: pSpec.reserveMax,
           primaryArgb = skin?.primaryArgb,
           accentArgb = skin?.accentArgb,
+          skinId = skin?.id,
+          skinName = skin?.name.orEmpty(),
+          glowArgb = skin?.glowArgb,
+          effect = skin?.effect ?: SkinEffect.NONE,
         )
       }
     }
-    val secId = secondaryWeapon
-    if (config.weaponRestriction.allows(secId)) {
-      val sSpec = WeaponCatalog.get(secId)
-      val sSkin = equippedSkins[secId]
-      spawnDroppedWeapon(
-        weaponId = secId,
-        pos = Vec3(playerPos.x - 0.28f, floorY + 0.08f, playerPos.z + 0.20f),
-        yawDeg = playerYaw - 32f,
-        ammoInMag = magAmmo[secId] ?: sSpec.magSize,
-        reserveAmmo = reserveAmmo[secId] ?: sSpec.reserveMax,
-        primaryArgb = sSkin?.primaryArgb,
-        accentArgb = sSkin?.accentArgb,
-      )
+    secondaryWeapon?.let { secId ->
+      if (config.weaponRestriction.allows(secId)) {
+        val sSpec = WeaponCatalog.get(secId)
+        val sSkin = resolveActiveSkin(WeaponSlot.SECONDARY, secId)
+        spawnDroppedWeapon(
+          weaponId = secId,
+          pos = Vec3(playerPos.x - 0.28f, floorY + 0.08f, playerPos.z + 0.20f),
+          yawDeg = playerYaw - 32f,
+          ammoInMag = magAmmo[secId] ?: sSpec.magSize,
+          reserveAmmo = reserveAmmo[secId] ?: sSpec.reserveMax,
+          primaryArgb = sSkin?.primaryArgb,
+          accentArgb = sSkin?.accentArgb,
+          skinId = sSkin?.id,
+          skinName = sSkin?.name.orEmpty(),
+          glowArgb = sSkin?.glowArgb,
+          effect = sSkin?.effect ?: SkinEffect.NONE,
+        )
+      }
     }
   }
 
@@ -1524,6 +2535,14 @@ class GameSimulation(
     reserveAmmo: Int,
     primaryArgb: Long? = null,
     accentArgb: Long? = null,
+    dropTimer: Float = 0.70f,
+    skinId: String? = null,
+    skinName: String = "",
+    glowArgb: Long? = null,
+    effect: SkinEffect = SkinEffect.NONE,
+    knifeModel: KnifeModelType = KnifeModelType.DEFAULT,
+    vel: Vec3 = Vec3(),
+    settled: Boolean = true,
   ) {
     if (droppedWeapons.size >= 24) {
       droppedWeapons.removeAt(0)
@@ -1538,6 +2557,14 @@ class GameSimulation(
         reserveAmmo = reserveAmmo,
         primaryArgb = primaryArgb,
         accentArgb = accentArgb,
+        dropTimer = dropTimer,
+        skinId = skinId,
+        skinName = skinName,
+        glowArgb = glowArgb,
+        effect = effect,
+        knifeModel = knifeModel,
+        vel = vel,
+        settled = settled,
       ),
     )
   }
@@ -1552,11 +2579,14 @@ class GameSimulation(
       WeaponRestriction.RIFLES_ONLY -> rule.defaultPrimaryFor(config.playerTeam, config.gameMode, config.mapId)
       else -> null
     }
-    secondaryWeapon = starterPistol
+    secondaryWeapon = if (rule.allowsSlot(WeaponSlot.SECONDARY)) starterPistol else null
+    hasKnife = true
+    preferFistsInMelee = false
+    slotPickedSkins.clear()
     activeSlot = when {
       rule == WeaponRestriction.KNIVES_ONLY -> WeaponSlot.MELEE
       primaryWeapon != null && rule.allowsSlot(WeaponSlot.PRIMARY) -> WeaponSlot.PRIMARY
-      rule.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
+      secondaryWeapon != null && rule.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
       else -> WeaponSlot.MELEE
     }
     hasGrenade = false
@@ -1572,11 +2602,23 @@ class GameSimulation(
     val starterPistol = if (config.playerTeam == Team.CT) WeaponId.USP_S else WeaponId.GLOCK_18
     val toRemove = ArrayList<DroppedWeapon>()
     for (dw in droppedWeapons) {
+      if (!dw.settled) {
+        val (np, nv) = PhysicsEngine.bounceGrenade(dw.pos, dw.vel, dt, map, destructibleManager.objects)
+        val floorY = PhysicsEngine.getGroundHeightAt(np.x, np.z, np.y, 0.18f, map, destructibleManager.objects)
+        if (abs(nv.y) < 0.75f && np.y <= floorY + 0.22f && (nv.x * nv.x + nv.z * nv.z) < 0.8f) {
+          dw.pos = np.copy(y = floorY + 0.08f)
+          dw.vel = Vec3()
+          dw.settled = true
+        } else {
+          dw.pos = np
+          dw.vel = nv
+        }
+      }
       if (dw.dropTimer > 0f) {
         dw.dropTimer = (dw.dropTimer - dt).coerceAtLeast(0f)
         continue
       }
-      if (!playerAlive) continue
+      if (!playerAlive || playerKnockoutTimer > 0f) continue
       if (!config.weaponRestriction.allows(dw.weaponId)) continue
       val dx = dw.pos.x - playerPos.x
       val dz = dw.pos.z - playerPos.z
@@ -1585,18 +2627,35 @@ class GameSimulation(
         val picked = when {
           spec.slot == WeaponSlot.PRIMARY && primaryWeapon == null -> {
             primaryWeapon = dw.weaponId
+            slotPickedSkins[WeaponSlot.PRIMARY] = pickedSkinFromDropped(dw)
             activeSlot = WeaponSlot.PRIMARY
             true
           }
-          spec.slot == WeaponSlot.SECONDARY && secondaryWeapon == starterPistol && dw.weaponId != starterPistol -> {
+          spec.slot == WeaponSlot.SECONDARY &&
+            (secondaryWeapon == null || (secondaryWeapon == starterPistol && dw.weaponId != starterPistol)) -> {
             secondaryWeapon = dw.weaponId
+            slotPickedSkins[WeaponSlot.SECONDARY] = pickedSkinFromDropped(dw)
+            if (primaryWeapon == null && activeSlot == WeaponSlot.MELEE) {
+              activeSlot = WeaponSlot.SECONDARY
+            }
+            true
+          }
+          dw.weaponId == WeaponId.KNIFE && !hasKnife -> {
+            hasKnife = true
+            preferFistsInMelee = false
+            slotPickedSkins[WeaponSlot.MELEE] = pickedSkinFromDropped(dw)
+            if (primaryWeapon == null && secondaryWeapon == null) {
+              activeSlot = WeaponSlot.MELEE
+            }
             true
           }
           else -> false
         }
         if (picked) {
-          magAmmo[dw.weaponId] = dw.ammoInMag
-          reserveAmmo[dw.weaponId] = dw.reserveAmmo
+          if (spec.slot != WeaponSlot.MELEE) {
+            magAmmo[dw.weaponId] = dw.ammoInMag
+            reserveAmmo[dw.weaponId] = dw.reserveAmmo
+          }
           isReloading = false
           isScoped = false
           triggerDrawAnimation()
@@ -1623,6 +2682,7 @@ class GameSimulation(
     attackerBot: BotEntity? = null,
     weaponCategory: WeaponCategory = WeaponCategory.RIFLE,
     hitDir: Vec3 = Vec3(0f, 0f, 1f),
+    isWallbang: Boolean = false,
   ) {
     if (!victim.alive) return
     val absorbFrac = if (weaponCategory == WeaponCategory.SNIPER) 0.08f else 0.35f
@@ -1633,53 +2693,83 @@ class GameSimulation(
     victim.hitFlashTimer = 0.16f
 
     if (victim.hp <= 0) {
-      victim.hp = 0
-      victim.alive = false
-      victim.deathAnimProgress = 0f
-      victim.inspectTimer = 0f
-      victim.deaths++
-      startRagdoll(victim.ragdoll, hitDir, isHeadshot, weaponCategory)
-      val vSpec = WeaponCatalog.get(victim.weaponId)
-      if (vSpec.slot == WeaponSlot.PRIMARY && config.weaponRestriction.allows(victim.weaponId)) {
-        val floorY = PhysicsEngine.getGroundHeightAt(victim.pos.x, victim.pos.z, victim.pos.y, 0.2f, map, destructibleManager.objects)
-        spawnDroppedWeapon(
-          weaponId = victim.weaponId,
-          pos = Vec3(victim.pos.x, floorY + 0.08f, victim.pos.z),
-          yawDeg = victim.yaw,
-          ammoInMag = vSpec.magSize,
-          reserveAmmo = vSpec.reserveMax,
-          primaryArgb = victim.skinPrimaryArgb,
-          accentArgb = victim.skinAccentArgb,
-        )
-      }
-      if (victim.hasBomb) {
-        victim.hasBomb = false
-        if (config.playerTeam == Team.T && playerAlive) {
-          hasBomb = true
-        } else {
-          bots.firstOrNull { it.alive && it.team == Team.T }?.hasBomb = true
-        }
-      }
-      if (config.gameMode == GameMode.DEATHMATCH) victim.respawnTimer = 2.5f
-      val cashBonus = cashRewardFor(weaponCategory)
-      if (isPlayerAttacker) {
-        playerKills++
-        lastKillCashBonus = cashBonus
-        playerCash = (playerCash + cashBonus).coerceAtMost(16000)
-        sessionScEarned += KILL_REWARD_SC
-        killRewardTimer = 1.6f
-        onPlayerKill(KILL_REWARD_SC)
-      } else {
-        attackerBot?.let {
-          it.kills++
-          it.cash = (it.cash + cashBonus).coerceAtMost(16000)
-          if (weaponCategory == WeaponCategory.MELEE) {
-            postBotChat(it, "KNIFE_KILL")
-          }
-        }
-      }
-      pushKillFeed(attackerName, attackerTeam, victim.name, victim.team, weaponName, isHeadshot)
+      finishBotDeath(victim, attackerName, attackerTeam, weaponName, isHeadshot, isPlayerAttacker, attackerBot, weaponCategory, hitDir, isWallbang = isWallbang)
     }
+  }
+
+  private fun finishBotDeath(
+    victim: BotEntity,
+    attackerName: String,
+    attackerTeam: Team,
+    weaponName: String,
+    isHeadshot: Boolean,
+    isPlayerAttacker: Boolean,
+    attackerBot: BotEntity?,
+    weaponCategory: WeaponCategory,
+    hitDir: Vec3,
+    isWallbang: Boolean = false,
+  ) {
+    victim.hp = 0
+    victim.alive = false
+    victim.knockoutTimer = 0f
+    victim.fistHitsTaken = 0
+    victim.deathAnimProgress = 0f
+    victim.inspectTimer = 0f
+    victim.deaths++
+    startRagdoll(victim.ragdoll, hitDir, isHeadshot, weaponCategory)
+    val vSpec = WeaponCatalog.get(victim.weaponId)
+    if (!victim.isZombie &&
+      (vSpec.slot == WeaponSlot.PRIMARY || vSpec.slot == WeaponSlot.SECONDARY || victim.weaponId == WeaponId.KNIFE) &&
+      config.weaponRestriction.allows(victim.weaponId)
+    ) {
+      val floorY = PhysicsEngine.getGroundHeightAt(victim.pos.x, victim.pos.z, victim.pos.y, 0.2f, map, destructibleManager.objects)
+      val botSkin = victim.activeSkinItem()
+      spawnDroppedWeapon(
+        weaponId = victim.weaponId,
+        pos = Vec3(victim.pos.x, floorY + 0.08f, victim.pos.z),
+        yawDeg = victim.yaw,
+        ammoInMag = vSpec.magSize,
+        reserveAmmo = vSpec.reserveMax,
+        primaryArgb = botSkin?.primaryArgb ?: victim.skinPrimaryArgb,
+        accentArgb = botSkin?.accentArgb ?: victim.skinAccentArgb,
+        skinId = botSkin?.id ?: victim.skinId,
+        skinName = botSkin?.name ?: victim.skinName,
+        glowArgb = botSkin?.glowArgb,
+        effect = botSkin?.effect ?: SkinEffect.NONE,
+        knifeModel = botSkin?.knifeModel ?: victim.knifeModel,
+      )
+    }
+    if (victim.hasBomb) {
+      victim.hasBomb = false
+      if (config.playerTeam == Team.T && playerAlive) {
+        hasBomb = true
+      } else {
+        bots.firstOrNull { it.alive && it.team == Team.T }?.hasBomb = true
+      }
+    }
+    if (config.gameMode == GameMode.DEATHMATCH) victim.respawnTimer = 2.5f
+    val cashBonus = if (victim.isZombie) {
+      if (victim.isZombieBoss) 650 else 250
+    } else {
+      cashRewardFor(weaponCategory)
+    }
+    if (isPlayerAttacker) {
+      playerKills++
+      lastKillCashBonus = cashBonus
+      playerCash = (playerCash + cashBonus).coerceAtMost(maxOf(16000, playerCash))
+      sessionScEarned += KILL_REWARD_SC
+      killRewardTimer = 1.6f
+      onPlayerKill(KILL_REWARD_SC)
+    } else {
+      attackerBot?.let {
+        it.kills++
+        it.cash = (it.cash + cashBonus).coerceAtMost(16000)
+        if (weaponCategory == WeaponCategory.MELEE && !it.isZombie) {
+          postBotChat(it, "KNIFE_KILL")
+        }
+      }
+    }
+    pushKillFeed(attackerName, attackerTeam, victim.name, victim.team, weaponName, isHeadshot, isWallbang = isWallbang)
   }
 
   private fun applyExplosionSplash(
@@ -1695,7 +2785,15 @@ class GameSimulation(
       val d = (playerPos + Vec3(0f, 1.0f, 0f)).dist(center)
       if (d < radius && PhysicsEngine.hasLineOfSight(center + Vec3(0f, 0.3f, 0f), playerPos + Vec3(0f, 1.0f, 0f), map, emptyList())) {
         val dmg = ((1f - d / radius) * maxDamage).toInt().coerceIn(10, 75)
-        damagePlayer(dmg, killerName, killerTeam, "Explosion", false, attackerRemoteId = remoteAttackerId)
+        damagePlayer(
+          dmg,
+          killerName,
+          killerTeam,
+          "Explosion",
+          false,
+          attackerRemoteId = remoteAttackerId,
+          hitDir = (playerPos - center).normalized(),
+        )
       }
     }
     for (rp in remotePlayers) {
@@ -1787,7 +2885,7 @@ class GameSimulation(
     if (winner == Team.CT) ctScore++ else tScore++
 
     val playerWon = config.playerTeam == winner
-    playerCash = (playerCash + if (playerWon) 3250 else 1900).coerceAtMost(16000)
+    playerCash = (playerCash + if (playerWon) 3250 else 1900).coerceAtMost(maxOf(16000, playerCash))
     for (bot in bots) {
       val bonus = if (bot.team == winner) 3250 else 1900
       bot.cash = (bot.cash + bonus).coerceAtMost(16000)
@@ -1795,49 +2893,215 @@ class GameSimulation(
     emitHud(force = true)
   }
 
+  private fun checkZombieWaveProgress() {
+    if (matchOver) return
+    val survivorsAlive = countAlive(Team.CT)
+    if (survivorsAlive <= 0) {
+      matchOver = true
+      matchWinner = Team.T
+      roundEndReason = if (currentLanguage == AppLanguage.RU) "Зомби одолели отряд" else "Zombies Overran Squad"
+      matchRewardSc = 120 + (zombieWave - 1) * 50
+      sessionScEarned += matchRewardSc
+      onMatchCompleted(false, playerKills, matchRewardSc)
+      emitHud(force = true)
+      return
+    }
+
+    val zombiesAlive = bots.count { it.alive && it.isZombie }
+    if (zombiesAlive == 0 && phase == RoundPhase.ZOMBIE_WAVE) {
+      ctScore++
+      tScore += bots.count { it.isZombie }
+      if (zombieWave >= ZOMBIE_MAX_WAVES) {
+        matchOver = true
+        matchWinner = Team.CT
+        roundEndReason = if (currentLanguage == AppLanguage.RU) "Все волны зомби зачищены" else "All Zombie Waves Cleared"
+        matchRewardSc = 450
+        sessionScEarned += matchRewardSc
+        onMatchCompleted(true, playerKills, matchRewardSc)
+        emitHud(force = true)
+        return
+      }
+
+      zombieWave++
+      val waveCashBonus = 1000 + zombieWave * 200
+      playerCash = (playerCash + waveCashBonus).coerceAtMost(maxOf(16000, playerCash))
+      sessionScEarned += ZOMBIE_WAVE_BONUS_SC
+      killRewardTimer = 1.8f
+      onPlayerKill(ZOMBIE_WAVE_BONUS_SC)
+
+      if (!playerAlive) {
+        respawnPlayerForRound()
+        playerArmor = 100
+      } else {
+        playerHp = (playerHp + 40).coerceAtMost(100)
+        playerArmor = (playerArmor + 35).coerceAtMost(100)
+        refillAllPlayerAmmo()
+      }
+
+      var ctSlot = 1
+      for (rp in remotePlayers) {
+        rp.team = Team.CT
+        if (!rp.alive) {
+          rp.alive = true
+          rp.hp = 100
+          rp.armor = 100
+          rp.ragdoll = RagdollState()
+          rp.pos = teamSpawnPosition(Team.CT, ctSlot++)
+          rp.spawnSeq++
+        } else {
+          rp.hp = (rp.hp + 40).coerceAtMost(100)
+          rp.armor = (rp.armor + 35).coerceAtMost(100)
+        }
+      }
+      for (bot in bots) {
+        if (!bot.isZombie) {
+          bot.cash = (bot.cash + waveCashBonus).coerceAtMost(16000)
+          if (!bot.alive) {
+            bot.alive = true
+            bot.hp = 100
+            bot.armor = 100
+            bot.ragdoll = RagdollState()
+            bot.pos = teamSpawnPosition(Team.CT, ctSlot++)
+            bot.weaponId = pickBotWeapon(Team.CT, bot.cash)
+            val bSpec = WeaponCatalog.get(bot.weaponId)
+            bot.ammoInMag = bSpec.magSize
+            bot.reserveAmmo = bSpec.reserveMax
+            syncBotActiveSkin(bot)
+          } else {
+            bot.hp = (bot.hp + 40).coerceAtMost(100)
+          }
+        }
+      }
+
+      phase = RoundPhase.ZOMBIE_PREP
+      phaseTimer = ZOMBIE_PREP_DURATION
+      spawnZombieWave(zombieWave)
+      soundEngine.playCaseWin()
+      emitHud(force = true)
+    }
+  }
+
   private fun startNewRound() {
     destructibleManager.resetFromMap(map)
     grenades.clear()
     droppedWeapons.clear()
+    thrownKnives.clear()
     plantedBomb = null
     roundWinner = null
     roundEndReason = ""
     plantDefuseProgress = 0f
+    knockoutBannerTimer = 0f
+    knockoutBannerTarget = ""
     botActionHint = ""
     hostSpawnSeq++
 
     var ctSlot = if (config.playerTeam == Team.CT) 1 else 0
     var tSlot = if (config.playerTeam == Team.T) 1 else 0
 
-    if (config.gameMode == GameMode.DEATHMATCH) {
-      phase = RoundPhase.DEATHMATCH
-      phaseTimer = 300f
-      respawnPlayerDeathmatch()
-      for (rp in remotePlayers) {
-        respawnRemotePlayerDeathmatch(rp)
+    when (config.gameMode) {
+      GameMode.DEATHMATCH -> {
+        phase = RoundPhase.DEATHMATCH
+        phaseTimer = 300f
+        respawnPlayerDeathmatch()
+        for (rp in remotePlayers) {
+          respawnRemotePlayerDeathmatch(rp)
+        }
+        bots.forEach { respawnBot(it) }
       }
-      bots.forEach { respawnBot(it) }
-    } else {
-      phase = RoundPhase.BUY_PHASE
-      phaseTimer = 15f
-      respawnPlayerForRound()
-      for (rp in remotePlayers) {
-        val slot = if (rp.team == Team.CT) ctSlot++ else tSlot++
-        rp.alive = true
-        rp.hp = 100
-        rp.armor = 0
-        rp.respawnTimer = 0f
-        rp.hitFlashTimer = 0f
-        rp.ragdoll = RagdollState()
-        rp.weaponId = initialWeaponFor(rp.team, config)
-        rp.pos = teamSpawnPosition(rp.team, slot)
-        rp.yaw = if (rp.team == Team.CT) 0f else 180f
-        rp.pitch = 0f
-        rp.spawnSeq++
+      GameMode.ZOMBIE -> {
+        zombieWave = 1
+        phase = RoundPhase.ZOMBIE_PREP
+        phaseTimer = ZOMBIE_PREP_DURATION
+        respawnPlayerForRound()
+        playerArmor = 100
+        for (rp in remotePlayers) {
+          rp.team = Team.CT
+          val slot = ctSlot++
+          rp.alive = true
+          rp.hp = 100
+          rp.armor = 100
+          rp.fistHitsTaken = 0
+          rp.knockoutTimer = 0f
+          rp.respawnTimer = 0f
+          rp.hitFlashTimer = 0f
+          rp.ragdoll = RagdollState()
+          rp.weaponId = initialWeaponFor(Team.CT, config)
+          rp.pos = teamSpawnPosition(Team.CT, slot)
+          rp.yaw = 0f
+          rp.pitch = 0f
+          rp.spawnSeq++
+        }
+        respawnBotsForRound(ctSlot, tSlot)
+        spawnZombieWave(zombieWave)
       }
-      respawnBotsForRound(ctSlot, tSlot)
+      GameMode.BOMB_DEFUSAL -> {
+        phase = RoundPhase.BUY_PHASE
+        phaseTimer = 15f
+        respawnPlayerForRound()
+        for (rp in remotePlayers) {
+          val slot = if (rp.team == Team.CT) ctSlot++ else tSlot++
+          rp.alive = true
+          rp.hp = 100
+          rp.armor = 0
+          rp.fistHitsTaken = 0
+          rp.knockoutTimer = 0f
+          rp.respawnTimer = 0f
+          rp.hitFlashTimer = 0f
+          rp.ragdoll = RagdollState()
+          rp.weaponId = initialWeaponFor(rp.team, config)
+          rp.pos = teamSpawnPosition(rp.team, slot)
+          rp.yaw = if (rp.team == Team.CT) 0f else 180f
+          rp.pitch = 0f
+          rp.spawnSeq++
+        }
+        respawnBotsForRound(ctSlot, tSlot)
+        assignRoundBombCarrier()
+      }
     }
     emitHud(force = true)
+  }
+
+  private fun assignRoundBombCarrier() {
+    hasBomb = false
+    for (bot in bots) {
+      bot.hasBomb = false
+    }
+    if (lanClientMode || config.gameMode != GameMode.BOMB_DEFUSAL) return
+
+    val candidates = mutableListOf<String>()
+    if (config.playerTeam == Team.T) {
+      candidates += "PLAYER"
+    }
+    for (bot in bots) {
+      if (bot.team == Team.T) {
+        candidates += "BOT_${bot.id}"
+      }
+    }
+    if (candidates.isEmpty()) return
+
+    val chosen = if (candidates.size == 1) {
+      candidates.first()
+    } else {
+      bombCarrierDeck.retainAll(candidates)
+      if (bombCarrierDeck.isEmpty()) {
+        bombCarrierDeck += candidates.shuffled()
+        if (bombCarrierDeck.first() == lastBombCarrierId && bombCarrierDeck.size > 1) {
+          val swapIdx = 1 + Random.nextInt(bombCarrierDeck.size - 1)
+          val first = bombCarrierDeck[0]
+          bombCarrierDeck[0] = bombCarrierDeck[swapIdx]
+          bombCarrierDeck[swapIdx] = first
+        }
+      }
+      bombCarrierDeck.removeAt(0)
+    }
+
+    lastBombCarrierId = chosen
+    if (chosen == "PLAYER") {
+      hasBomb = true
+    } else {
+      val botId = chosen.removePrefix("BOT_").toIntOrNull()
+      bots.firstOrNull { it.id == botId }?.hasBomb = true
+    }
   }
 
   private fun initialWeaponFor(team: Team, cfg: MatchConfig): WeaponId = when (cfg.weaponRestriction) {
@@ -1912,6 +3176,8 @@ class GameSimulation(
     rp.alive = true
     rp.hp = 100
     rp.armor = 100
+    rp.fistHitsTaken = 0
+    rp.knockoutTimer = 0f
     rp.respawnTimer = 0f
     rp.hitFlashTimer = 0f
     rp.ragdoll = RagdollState()
@@ -1926,25 +3192,44 @@ class GameSimulation(
     val rule = config.weaponRestriction
     val starterPistol = if (config.playerTeam == Team.CT) WeaponId.USP_S else WeaponId.GLOCK_18
     if (fullReset) {
-      secondaryWeapon = starterPistol
+      secondaryWeapon = if (rule.allowsSlot(WeaponSlot.SECONDARY)) starterPistol else null
       primaryWeapon = rule.defaultPrimaryFor(config.playerTeam, config.gameMode, config.mapId)
+      hasKnife = true
+      preferFistsInMelee = false
+      slotPickedSkins.clear()
       hasGrenade = config.gameMode == GameMode.DEATHMATCH && rule == WeaponRestriction.ALL
       hasDefuseKit = false
       playerArmor = if (config.gameMode == GameMode.DEATHMATCH) 100 else 0
     } else {
-      if (!rule.allows(secondaryWeapon)) {
+      val curSec = secondaryWeapon
+      if (curSec != null && !rule.allows(curSec)) {
+        secondaryWeapon = if (rule.allowsSlot(WeaponSlot.SECONDARY)) starterPistol else null
+        slotPickedSkins.remove(WeaponSlot.SECONDARY)
+      } else if (curSec == null && rule.allowsSlot(WeaponSlot.SECONDARY)) {
         secondaryWeapon = starterPistol
+        slotPickedSkins.remove(WeaponSlot.SECONDARY)
       }
-      primaryWeapon?.let { if (!rule.allows(it)) primaryWeapon = null }
+      primaryWeapon?.let {
+        if (!rule.allows(it)) {
+          primaryWeapon = null
+          slotPickedSkins.remove(WeaponSlot.PRIMARY)
+        }
+      }
       if (primaryWeapon == null && rule != WeaponRestriction.ALL) {
         primaryWeapon = rule.defaultPrimaryFor(config.playerTeam, config.gameMode, config.mapId)
+        slotPickedSkins.remove(WeaponSlot.PRIMARY)
+      }
+      if (!hasKnife) {
+        hasKnife = true
+        preferFistsInMelee = false
+        slotPickedSkins.remove(WeaponSlot.MELEE)
       }
       if (rule != WeaponRestriction.ALL) hasGrenade = false
     }
     activeSlot = when {
       rule == WeaponRestriction.KNIVES_ONLY -> WeaponSlot.MELEE
       primaryWeapon != null && rule.allowsSlot(WeaponSlot.PRIMARY) -> WeaponSlot.PRIMARY
-      rule.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
+      secondaryWeapon != null && rule.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
       else -> WeaponSlot.MELEE
     }
     refillAllPlayerAmmo()
@@ -1954,16 +3239,22 @@ class GameSimulation(
     val rule = config.weaponRestriction
     if (primaryWeapon != null && !rule.allows(primaryWeapon!!)) {
       primaryWeapon = null
+      slotPickedSkins.remove(WeaponSlot.PRIMARY)
     }
     if (primaryWeapon == null && rule != WeaponRestriction.ALL) {
       primaryWeapon = rule.defaultPrimaryFor(config.playerTeam, config.gameMode, config.mapId)
+      slotPickedSkins.remove(WeaponSlot.PRIMARY)
+    }
+    if (secondaryWeapon != null && !rule.allows(secondaryWeapon!!)) {
+      secondaryWeapon = null
+      slotPickedSkins.remove(WeaponSlot.SECONDARY)
     }
     if (rule != WeaponRestriction.ALL) {
       hasGrenade = false
     }
     val activeValid = when (activeSlot) {
       WeaponSlot.PRIMARY -> primaryWeapon != null && rule.allowsSlot(WeaponSlot.PRIMARY) && rule.allows(primaryWeapon!!)
-      WeaponSlot.SECONDARY -> rule.allowsSlot(WeaponSlot.SECONDARY) && rule.allows(secondaryWeapon)
+      WeaponSlot.SECONDARY -> secondaryWeapon != null && rule.allowsSlot(WeaponSlot.SECONDARY) && rule.allows(secondaryWeapon!!)
       WeaponSlot.MELEE -> true
       WeaponSlot.UTILITY -> hasGrenade && rule == WeaponRestriction.ALL
     }
@@ -1971,7 +3262,7 @@ class GameSimulation(
       activeSlot = when {
         rule == WeaponRestriction.KNIVES_ONLY -> WeaponSlot.MELEE
         primaryWeapon != null && rule.allowsSlot(WeaponSlot.PRIMARY) -> WeaponSlot.PRIMARY
-        rule.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
+        secondaryWeapon != null && rule.allowsSlot(WeaponSlot.SECONDARY) -> WeaponSlot.SECONDARY
         else -> WeaponSlot.MELEE
       }
       isReloading = false
@@ -1998,9 +3289,11 @@ class GameSimulation(
   }
 
   private fun refillAllPlayerAmmo() {
-    val secSpec = WeaponCatalog.get(secondaryWeapon)
-    magAmmo[secondaryWeapon] = secSpec.magSize
-    reserveAmmo[secondaryWeapon] = secSpec.reserveMax
+    secondaryWeapon?.let { sid ->
+      val secSpec = WeaponCatalog.get(sid)
+      magAmmo[sid] = secSpec.magSize
+      reserveAmmo[sid] = secSpec.reserveMax
+    }
     primaryWeapon?.let { pid ->
       val pSpec = WeaponCatalog.get(pid)
       magAmmo[pid] = pSpec.magSize
@@ -2015,9 +3308,14 @@ class GameSimulation(
     playerPitch = 0f
     playerAlive = true
     playerHp = 100
+    playerFistHitsTaken = 0
+    playerKnockoutTimer = 0f
+    playerRagdoll = RagdollState()
+    playerDeathAnimProgress = 0f
+    playerDeathCamTimer = 0f
     isReloading = false
     isScoped = false
-    hasBomb = !lanClientMode && config.gameMode == GameMode.BOMB_DEFUSAL && config.playerTeam == Team.T
+    hasBomb = false
     if (playerDiedLastLife) {
       resetPlayerToPistolOnly()
       playerDiedLastLife = false
@@ -2034,6 +3332,11 @@ class GameSimulation(
     playerPitch = 0f
     playerAlive = true
     playerHp = 100
+    playerFistHitsTaken = 0
+    playerKnockoutTimer = 0f
+    playerRagdoll = RagdollState()
+    playerDeathAnimProgress = 0f
+    playerDeathCamTimer = 0f
     isReloading = false
     isScoped = false
     if (playerDiedLastLife) {
@@ -2064,22 +3367,61 @@ class GameSimulation(
         team = Team.CT,
         pos = teamSpawnPosition(Team.CT, ctSlot++),
         yaw = 0f,
+        cash = if (config.gameMode == GameMode.ZOMBIE) 2500 else 800,
       )
       assignBotSkins(bot)
       syncBotActiveSkin(bot)
       bots += bot
     }
-    repeat(tCount) { idx ->
-      val bot = BotEntity(
-        id = idCounter++,
-        name = tNames[idx % tNames.size],
+    if (config.gameMode != GameMode.ZOMBIE) {
+      repeat(tCount) { idx ->
+        val bot = BotEntity(
+          id = idCounter++,
+          name = tNames[idx % tNames.size],
+          team = Team.T,
+          pos = teamSpawnPosition(Team.T, tSlot++),
+          yaw = 180f,
+        )
+        assignBotSkins(bot)
+        syncBotActiveSkin(bot)
+        bots += bot
+      }
+    }
+  }
+
+  private fun spawnZombieWave(wave: Int) {
+    bots.removeAll { it.isZombie }
+    var nextId = (bots.maxOfOrNull { it.id } ?: 0) + 1
+    val hordeCount = (config.tBotCount.coerceAtLeast(3) + (wave - 1) * 2).coerceIn(3, 12)
+    repeat(hordeCount) { idx ->
+      val isBoss = wave >= 2 && idx == 0
+      val hpVal = if (isBoss) 240 + (wave - 1) * 65 else 95 + (wave - 1) * 25
+      val zName = if (isBoss) {
+        if (currentLanguage == AppLanguage.RU) "Босс Мутант" else "Alpha Brute"
+      } else {
+        "${zombieNames[idx % zombieNames.size]} #$idx"
+      }
+      val spawnPos = teamSpawnPosition(Team.T, idx)
+      bots += BotEntity(
+        id = nextId++,
+        name = zName,
         team = Team.T,
-        pos = teamSpawnPosition(Team.T, tSlot++),
+        pos = spawnPos,
         yaw = 180f,
+        hp = hpVal,
+        maxHp = hpVal,
+        armor = if (isBoss) 25 else 0,
+        isZombie = true,
+        isZombieBoss = isBoss,
+        zombieWaveLevel = wave,
+        weaponId = WeaponId.KNIFE,
+        ammoInMag = 0,
+        reserveAmmo = 0,
+        hasGrenade = false,
+        hasBomb = false,
+        hasDefuseKit = false,
+        lastCheckPos = spawnPos,
       )
-      assignBotSkins(bot)
-      syncBotActiveSkin(bot)
-      bots += bot
     }
   }
 
@@ -2120,10 +3462,11 @@ class GameSimulation(
   private fun respawnBotsForRound(initialCtSlot: Int = if (config.playerTeam == Team.CT) 1 else 0, initialTSlot: Int = if (config.playerTeam == Team.T) 1 else 0) {
     var ctIdx = initialCtSlot
     var tIdx = initialTSlot
-    var bombAssigned = config.playerTeam == Team.T
     for (bot in bots) {
       bot.alive = true
       bot.hp = 100
+      bot.fistHitsTaken = 0
+      bot.knockoutTimer = 0f
       bot.deathAnimProgress = 0f
       bot.vel = Vec3()
       bot.path = emptyList()
@@ -2134,6 +3477,7 @@ class GameSimulation(
       bot.avoidSteerTimer = 0f
       bot.inspectTimer = 0f
       bot.ragdoll = RagdollState()
+      bot.hasBomb = false
       bot.lockedSiteTag = if (Random.nextBoolean()) "SITE_A" else "SITE_B"
       bot.hasGrenade = bot.cash >= 1800 && config.weaponRestriction == WeaponRestriction.ALL
       bot.hasDefuseKit = bot.team == Team.CT && bot.cash >= 1800
@@ -2148,13 +3492,10 @@ class GameSimulation(
       if (bot.team == Team.CT) {
         bot.pos = teamSpawnPosition(Team.CT, ctIdx++)
         bot.yaw = 0f
-        bot.hasBomb = false
         bot.lastCheckPos = bot.pos
       } else {
         bot.pos = teamSpawnPosition(Team.T, tIdx++)
         bot.yaw = 180f
-        bot.hasBomb = !bombAssigned
-        bombAssigned = true
         bot.lastCheckPos = bot.pos
       }
     }
@@ -2164,6 +3505,8 @@ class GameSimulation(
     bot.alive = true
     bot.hp = 100
     bot.armor = 100
+    bot.fistHitsTaken = 0
+    bot.knockoutTimer = 0f
     bot.deathAnimProgress = 0f
     bot.vel = Vec3()
     bot.path = emptyList()
@@ -2275,7 +3618,8 @@ class GameSimulation(
 
   private fun canPlayerBuyNow(): Boolean {
     if (!playerAlive) return false
-    if (config.gameMode == GameMode.DEATHMATCH) return true
+    if (modBuyAnywhere) return true
+    if (config.gameMode == GameMode.DEATHMATCH || config.gameMode == GameMode.ZOMBIE) return true
     if (phase == RoundPhase.BUY_PHASE) return true
     if (phase == RoundPhase.LIVE && phaseTimer >= 100f) return true
     return false
@@ -2295,10 +3639,11 @@ class GameSimulation(
     victimTeam: Team,
     weaponName: String,
     isHeadshot: Boolean,
+    isWallbang: Boolean = false,
   ) {
     killFeed.add(
       0,
-      KillFeedItem(++killFeedCounter, killerName, killerTeam, victimName, victimTeam, weaponName, isHeadshot, System.currentTimeMillis()),
+      KillFeedItem(++killFeedCounter, killerName, killerTeam, victimName, victimTeam, weaponName, isHeadshot, System.currentTimeMillis(), isWallbang),
     )
     if (killFeed.size > 5) killFeed.removeAt(killFeed.lastIndex)
   }
@@ -2306,8 +3651,8 @@ class GameSimulation(
   private fun emitHud(force: Boolean) {
     val wid = activeWeaponId()
     val spec = WeaponCatalog.get(wid)
-    val activeSkin = equippedSkins[wid]
-    val knifeSkin = equippedSkins[WeaponId.KNIFE]
+    val activeSkin = resolveActiveSkin(activeSlot, wid)
+    val knifeSkin = resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)
 
     val inSite = map.bombSiteA.containsXZ(playerPos.x, playerPos.z) || map.bombSiteB.containsXZ(playerPos.x, playerPos.z)
     val bomb = plantedBomb
@@ -2410,6 +3755,7 @@ class GameSimulation(
       activeSlot = activeSlot,
       primaryWeaponId = primaryWeapon,
       secondaryWeaponId = secondaryWeapon,
+      hasKnife = hasKnife,
       hasGrenade = hasGrenade,
       hasBomb = hasBomb,
       hasDefuseKit = hasDefuseKit,
@@ -2466,6 +3812,21 @@ class GameSimulation(
       weaponRestriction = config.weaponRestriction,
       chatMessages = chatMessages.toList(),
       lastKillCashBonus = lastKillCashBonus,
+      godModeEnabled = modGodMode,
+      flyModeEnabled = modFlyMode,
+      infiniteAmmoEnabled = modInfiniteAmmo,
+      speedBoostEnabled = modSpeedBoost,
+      noRecoilEnabled = modNoRecoil,
+      oneHitKillEnabled = modOneHitKill,
+      rapidFireEnabled = modRapidFire,
+      buyAnywhereEnabled = modBuyAnywhere,
+      isKnockedOut = playerKnockoutTimer > 0f,
+      knockoutNoticeAlpha = (knockoutBannerTimer / 1.8f).coerceIn(0f, 1f),
+      knockoutTargetName = knockoutBannerTarget,
+      zombieWave = zombieWave,
+      zombieMaxWaves = ZOMBIE_MAX_WAVES,
+      zombiesRemaining = bots.count { it.alive && it.isZombie },
+      zombieBossAlive = bots.any { it.alive && it.isZombie && it.isZombieBoss },
     )
   }
 
@@ -2505,29 +3866,30 @@ class GameSimulation(
   }
 
   fun upsertRemoteLanPlayer(clientId: String, name: String, team: Team) {
+    val effectiveTeam = if (config.gameMode == GameMode.ZOMBIE) Team.CT else team
     val existing = remotePlayers.firstOrNull { it.clientId == clientId }
     if (existing == null) {
-      val takenSlots = remotePlayers.count { it.team == team } + (if (config.playerTeam == team) 1 else 0)
+      val takenSlots = remotePlayers.count { it.team == effectiveTeam } + (if (config.playerTeam == effectiveTeam) 1 else 0)
       val sp = if (config.gameMode == GameMode.DEATHMATCH) {
-        pickDeathmatchSpawn(team)
+        pickDeathmatchSpawn(effectiveTeam)
       } else {
-        teamSpawnPosition(team, takenSlots)
+        teamSpawnPosition(effectiveTeam, takenSlots)
       }
       remotePlayers.add(
         RemoteLanPlayer(
           clientId = clientId,
           name = name,
-          team = team,
+          team = effectiveTeam,
           pos = sp,
-          yaw = if (team == Team.CT) 0f else 180f,
-          weaponId = initialWeaponFor(team, config),
-          armor = if (config.gameMode == GameMode.DEATHMATCH) 100 else 0,
+          yaw = if (effectiveTeam == Team.CT) 0f else 180f,
+          weaponId = initialWeaponFor(effectiveTeam, config),
+          armor = if (config.gameMode != GameMode.BOMB_DEFUSAL) 100 else 0,
           spawnSeq = hostSpawnSeq,
         ),
       )
     } else {
       existing.name = name
-      existing.team = team
+      existing.team = effectiveTeam
     }
     emitHud(force = true)
   }
@@ -2599,16 +3961,20 @@ class GameSimulation(
       val spread = if (scoped) spec.baseSpread * 0.22f else spec.baseSpread
       repeat(spec.pellets) {
         val shotDir = applySpread(safeDir, spread)
-        val hit = PhysicsEngine.raycastShot(
-          safeOrigin, shotDir, spec.range, rp.team, null,
+        val trace = PhysicsEngine.raycastShotPenetrating(
+          safeOrigin, shotDir, spec.range, spec.penetrationPower, rp.team, null,
           playerAlive && rp.team != config.playerTeam,
           playerPos, isCrouchingInput, bots, map, destructibleManager.objects,
           remotePlayers.filter { it.clientId != clientId },
         )
-        val endPt = hit?.point ?: (safeOrigin + shotDir * 80f)
-        destructibleManager.addTracer(safeOrigin + safeDir * 0.6f, endPt, 0xFF38BDF8L)
-        if (hit != null) {
-          applyHitResult(hit, spec.damage, spec.displayName, rp.name, rp.team, false, null, clientId, spec.category)
+        destructibleManager.addTracer(safeOrigin + safeDir * 0.6f, trace.endPoint, 0xFF38BDF8L)
+        for (sHit in trace.surfaceHits) {
+          applyHitResult(sHit, spec.damage, spec.displayName, rp.name, rp.team, false, null, clientId, spec.category, shotDir)
+        }
+        val actorHit = trace.actorHit
+        if (actorHit != null) {
+          val penDmg = (spec.damage * trace.damageScale).toInt().coerceAtLeast(1)
+          applyHitResult(actorHit, penDmg, spec.displayName, rp.name, rp.team, false, null, clientId, spec.category, shotDir)
         }
       }
     }
@@ -2631,6 +3997,7 @@ class GameSimulation(
       if (rp.alive && (ackSpawnSeq < 0 || ackSpawnSeq == rp.spawnSeq)) {
         rp.pos = pos
       }
+      if (rp.knockoutTimer > 0f) return@enqueueAction
       rp.yaw = yaw
       rp.pitch = pitch
       rp.crouching = crouching
@@ -2644,18 +4011,34 @@ class GameSimulation(
         val eye = rp.pos + Vec3(0f, if (crouching) 1.02f else 1.58f, 0f)
         val baseDir = lookDirection(yaw, pitch)
         soundEngine.playWeaponFire(weaponId, 0.55f)
-        repeat(spec.pellets) {
-          val shotDir = applySpread(baseDir, spec.baseSpread)
+        if (weaponId == WeaponId.FISTS) {
           val hit = PhysicsEngine.raycastShot(
-            eye, shotDir, spec.range, rp.team, null,
+            eye, baseDir, spec.range, rp.team, null,
             playerAlive && rp.team != config.playerTeam,
             playerPos, isCrouchingInput, bots, map, destructibleManager.objects,
             remotePlayers.filter { it.clientId != clientId },
           )
-          val endPt = hit?.point ?: (eye + shotDir * 80f)
-          destructibleManager.addTracer(eye + baseDir * 0.6f, endPt, 0xFF38BDF8L)
           if (hit != null) {
-            applyHitResult(hit, spec.damage, spec.displayName, rp.name, rp.team, false, null, clientId, spec.category)
+            applyFistHitResult(hit, rp.name, rp.team, false, null, clientId, baseDir)
+          }
+          return@enqueueAction
+        }
+        repeat(spec.pellets) {
+          val shotDir = applySpread(baseDir, spec.baseSpread)
+          val trace = PhysicsEngine.raycastShotPenetrating(
+            eye, shotDir, spec.range, spec.penetrationPower, rp.team, null,
+            playerAlive && rp.team != config.playerTeam,
+            playerPos, isCrouchingInput, bots, map, destructibleManager.objects,
+            remotePlayers.filter { it.clientId != clientId },
+          )
+          destructibleManager.addTracer(eye + baseDir * 0.6f, trace.endPoint, 0xFF38BDF8L)
+          for (sHit in trace.surfaceHits) {
+            applyHitResult(sHit, spec.damage, spec.displayName, rp.name, rp.team, false, null, clientId, spec.category, shotDir)
+          }
+          val actorHit = trace.actorHit
+          if (actorHit != null) {
+            val penDmg = (spec.damage * trace.damageScale).toInt().coerceAtLeast(1)
+            applyHitResult(actorHit, penDmg, spec.displayName, rp.name, rp.team, false, null, clientId, spec.category, shotDir)
           }
         }
       }
@@ -2687,8 +4070,8 @@ class GameSimulation(
     val allPlayers = mutableListOf<String>()
     val hostWid = activeWeaponId()
     val hostSpec = WeaponCatalog.get(hostWid)
-    val hostSkin = equippedSkins[hostWid]
-    val hostKnife = equippedSkins[WeaponId.KNIFE]?.knifeModel ?: KnifeModelType.DEFAULT
+    val hostSkin = resolveActiveSkin(activeSlot, hostWid)
+    val hostKnife = resolveActiveSkin(WeaponSlot.MELEE, WeaponId.KNIFE)?.knifeModel ?: KnifeModelType.DEFAULT
     val hostPrim = hostSkin?.primaryArgb ?: hostSpec.barrelColorArgb
     val hostAcc = hostSkin?.accentArgb ?: hostSpec.accentColorArgb
     allPlayers += "host:${cleanWireToken(localPlayerCallsign)}:${config.playerTeam.name}:${playerPos.x}:${playerPos.y}:${playerPos.z}:$playerYaw:$playerPitch:$playerHp:${if (playerAlive) 1 else 0}:${if (isCrouchingInput) 1 else 0}:$playerWalkPhase:${hostWid.name}:$playerKills:$playerDeaths:$playerArmor:$hostSpawnSeq:${inspectAnimProgress()}:$hostPrim:$hostAcc:${hostKnife.name}"
@@ -2702,12 +4085,12 @@ class GameSimulation(
       val bSpec = WeaponCatalog.get(bot.weaponId)
       val bPrim = bot.skinPrimaryArgb ?: bSpec.barrelColorArgb
       val bAcc = bot.skinAccentArgb ?: bSpec.accentColorArgb
-      "${bot.id}:${bot.name}:${bot.team.name}:${bot.pos.x}:${bot.pos.y}:${bot.pos.z}:${bot.yaw}:${bot.pitch}:${bot.hp}:${if (bot.alive) 1 else 0}:${bot.weaponId.name}:${bot.kills}:${bot.deaths}:${bot.inspectProgress()}:$bPrim:$bAcc:${bot.knifeModel.name}"
+      "${bot.id}:${bot.name}:${bot.team.name}:${bot.pos.x}:${bot.pos.y}:${bot.pos.z}:${bot.yaw}:${bot.pitch}:${bot.hp}:${if (bot.alive) 1 else 0}:${bot.weaponId.name}:${bot.kills}:${bot.deaths}:${bot.inspectProgress()}:$bPrim:$bAcc:${bot.knifeModel.name}:${if (bot.isZombie) 1 else 0}:${if (bot.isZombieBoss) 1 else 0}:${bot.maxHp}"
     }
     sb.append(botTokens.joinToString(";")).append("|")
 
-    // Round outcome & match over flags
-    sb.append("${roundWinner?.name.orEmpty()};${cleanWireToken(roundEndReason)};${if (matchOver) 1 else 0};${matchWinner?.name.orEmpty()}").append("|")
+    // Round outcome & match over flags (+ zombie wave)
+    sb.append("${roundWinner?.name.orEmpty()};${cleanWireToken(roundEndReason)};${if (matchOver) 1 else 0};${matchWinner?.name.orEmpty()};$zombieWave").append("|")
 
     // Recent killfeed items
     val kfTokens = killFeed.take(5).map { kf ->
@@ -2779,6 +4162,7 @@ class GameSimulation(
           if (prevAlive && !palive) {
             isScoped = false
             playerDiedLastLife = true
+            activatePlayerCorpse(lookDirection(pyaw, ppitch) * -1f, false, WeaponCategory.RIFLE)
             dropPlayerWeaponsOnDeath()
             resetPlayerToPistolOnly()
             if (config.gameMode != GameMode.DEATHMATCH) {
@@ -2796,6 +4180,9 @@ class GameSimulation(
             playerVel = Vec3()
             playerYaw = pyaw
             playerPitch = ppitch
+            playerRagdoll = RagdollState()
+            playerDeathAnimProgress = 0f
+            playerDeathCamTimer = 0f
             isReloading = false
             isScoped = false
             if (playerDiedLastLife) {
@@ -2821,7 +4208,7 @@ class GameSimulation(
             val isKnifeKill = activeWeaponId() == WeaponId.KNIFE
             val perKillCash = if (isKnifeKill) KNIFE_KILL_CASH else GUN_KILL_CASH
             lastKillCashBonus = perKillCash
-            playerCash = (playerCash + gained * perKillCash).coerceAtMost(16000)
+            playerCash = (playerCash + gained * perKillCash).coerceAtMost(maxOf(16000, playerCash))
             sessionScEarned += gained * KILL_REWARD_SC
             killRewardTimer = 1.6f
             onPlayerKill(gained * KILL_REWARD_SC)
@@ -2891,6 +4278,9 @@ class GameSimulation(
         val bPrim = f.getOrNull(14)?.toLongOrNull()
         val bAcc = f.getOrNull(15)?.toLongOrNull()
         val bKnife = f.getOrNull(16)?.let { kn -> KnifeModelType.entries.find { it.name == kn } }
+        val bZombie = f.getOrNull(17) == "1"
+        val bZombieBoss = f.getOrNull(18) == "1"
+        val bMaxHp = f.getOrNull(19)?.toIntOrNull() ?: 100
 
         var bot = bots.firstOrNull { it.id == bid }
         if (bot == null) {
@@ -2910,6 +4300,9 @@ class GameSimulation(
         bot.yaw = byaw
         bot.pitch = bpitch
         bot.hp = bhp
+        bot.maxHp = bMaxHp
+        bot.isZombie = bZombie
+        bot.isZombieBoss = bZombieBoss
         bot.alive = balive
         bot.weaponId = bwid
         bot.kills = bkills
@@ -2931,13 +4324,23 @@ class GameSimulation(
           val wasMatchOver = matchOver
           matchOver = op[2] == "1"
           matchWinner = Team.entries.find { it.name == op[3] }
+          op.getOrNull(4)?.toIntOrNull()?.let { nextWave ->
+            if (config.gameMode == GameMode.ZOMBIE && nextWave > zombieWave) {
+              zombieWave = nextWave
+              val waveCashBonus = 1000 + zombieWave * 200
+              playerCash = (playerCash + waveCashBonus).coerceAtMost(maxOf(16000, playerCash))
+              sessionScEarned += ZOMBIE_WAVE_BONUS_SC
+              killRewardTimer = 1.8f
+              onPlayerKill(ZOMBIE_WAVE_BONUS_SC)
+            }
+          }
           if (prevPhase != RoundPhase.ROUND_OVER && phase == RoundPhase.ROUND_OVER && rw != null) {
             val wonRound = config.playerTeam == rw
-            playerCash = (playerCash + if (wonRound) 3250 else 1900).coerceAtMost(16000)
+            playerCash = (playerCash + if (wonRound) 3250 else 1900).coerceAtMost(maxOf(16000, playerCash))
           }
           if (!wasMatchOver && matchOver) {
             val won = matchWinner == config.playerTeam
-            matchRewardSc = if (won) 350 else 150
+            matchRewardSc = if (won) (if (config.gameMode == GameMode.ZOMBIE) 450 else 350) else 150
             sessionScEarned += matchRewardSc
             onMatchCompleted(won, playerKills, matchRewardSc)
           }

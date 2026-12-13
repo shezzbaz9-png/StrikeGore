@@ -26,6 +26,8 @@
     <string name="mode_bomb_locked_desc">Locked on AWP Lego</string>
     <string name="mode_dm">Deathmatch</string>
     <string name="mode_dm_desc">Instant Action</string>
+    <string name="mode_zombie">Zombie Survival</string>
+    <string name="mode_zombie_desc">5 Waves &amp; Bosses</string>
     <string name="bot_difficulty_label">BOT DIFFICULTY RATING</string>
     <string name="deploy_cta">DEPLOY INTO COMBAT</string>
     <string name="controls_hint">Left Pad: Move  •  Hold Fire or Right Pad: Aim  •  Left Fire + Custom HUD</string>
@@ -75,6 +77,14 @@
     <string name="phase_bomb_planted">BOMB PLANTED</string>
     <string name="phase_round_end">ROUND OVER</string>
     <string name="phase_deathmatch">DEATHMATCH</string>
+    <string name="phase_zombie_prep">NEXT WAVE</string>
+    <string name="phase_zombie_wave">ZOMBIE HORDE</string>
+    <string name="zombie_wave_fmt">WAVE %1$d/%2$d</string>
+    <string name="zombie_prep_banner_fmt">WAVE %1$d IN %2$ds</string>
+    <string name="zombie_boss_alert">BOSS MUTANT INCOMING</string>
+    <string name="surv_short">SURV</string>
+    <string name="zmb_short">ZMB</string>
+    <string name="wallbang_tag">WB</string>
     <string name="ct_short">CT</string>
     <string name="t_short">T</string>
     <string name="buy_label">BUY</string>
@@ -220,4 +230,34 @@
     <string name="buy_available_fmt">CASH: $%1$d</string>
     <string name="kill_reward_knife_cash">+$1500</string>
     <string name="match_chat_title">MATCH CHAT</string>
+
+    <!-- Mod Menu -->
+    <string name="mod_label">MOD</string>
+    <string name="mod_menu_title">MOD MENU</string>
+    <string name="mod_menu_badge">MODS ON</string>
+    <string name="cd_mod_button">Open mod menu</string>
+    <string name="mod_add_cash">+$16,000</string>
+    <string name="mod_add_sc">+10,000 SC</string>
+    <string name="mod_heal_armor">100 HP + ARMOR</string>
+    <string name="mod_kill_enemies">KILL ENEMIES</string>
+    <string name="mod_god_mode">God Mode</string>
+    <string name="mod_fly_mode">Fly / Noclip</string>
+    <string name="mod_infinite_ammo">Infinite Ammo</string>
+    <string name="mod_speed_boost">Speed Boost</string>
+    <string name="mod_no_recoil">No Recoil &amp; Spread</string>
+    <string name="mod_one_hit">One-Shot Kill</string>
+    <string name="mod_rapid_fire">Rapid Fire</string>
+    <string name="mod_buy_anywhere">Buy Anywhere</string>
+    <string name="mod_reset_all">RESET ALL MODS</string>
+    <string name="mod_fly_up">FLY ▲</string>
+    <string name="mod_fly_down">FLY ▼</string>
+    <string name="mod_knives_section">MOD KNIVES &amp; ANIMATION</string>
+    <string name="mod_flip_knife_anim">FLIP KNIFE + TOSS ANIM</string>
+
+    <!-- Drop / Throw / Fists / Knockout -->
+    <string name="drop_label">DROP</string>
+    <string name="throw_knife_label">THROW</string>
+    <string name="fists_label">FISTS</string>
+    <string name="knockout_banner_fmt">KNOCKOUT! %1$s</string>
+    <string name="knocked_out_self">KNOCKED OUT!</string>
 </resources>

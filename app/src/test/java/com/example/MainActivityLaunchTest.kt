@@ -101,6 +101,7 @@ class MainActivityLaunchTest {
     composeTestRule.onNodeWithTag("map_awp_lego_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("mode_bomb_button").performScrollTo().assertIsNotEnabled()
+    composeTestRule.onNodeWithTag("mode_zombie_button").performScrollTo().assertIsEnabled()
     composeTestRule.onNodeWithTag("map_dust2_button").performScrollTo().performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithTag("mode_bomb_button").performScrollTo().assertIsEnabled()

@@ -4,6 +4,7 @@ import com.example.strikeforce.model.DroppedWeapon
 import com.example.strikeforce.model.KnifeModelType
 import com.example.strikeforce.model.RagdollState
 import com.example.strikeforce.model.Team
+import com.example.strikeforce.model.ThrownKnifeEntity
 import com.example.strikeforce.model.Vec3
 import com.example.strikeforce.model.WeaponCatalog
 import com.example.strikeforce.model.WeaponId
@@ -337,29 +338,49 @@ object CharacterAndWeaponMeshes {
     knifeModel: KnifeModelType = KnifeModelType.DEFAULT,
     ragdoll: RagdollState? = null,
     reloadProgress: Float = 0f,
+    hasBomb: Boolean = false,
+    isKnockedOut: Boolean = false,
+    isZombie: Boolean = false,
+    isZombieBoss: Boolean = false,
   ) {
     val yawRad = yawDeg * (PI.toFloat() / 180f)
-    val useRagdoll = !alive && ragdoll != null && ragdoll.active
+    val useRagdoll = (!alive || isKnockedOut) && ragdoll != null && ragdoll.active
     val ragPitchRad = if (useRagdoll) ragdoll!!.pitchDeg * (PI.toFloat() / 180f) else if (alive) 0f else deathAnimProgress * 1.48f
     val ragRollRad = if (useRagdoll) ragdoll!!.rollDeg * (PI.toFloat() / 180f) else 0f
     val ragYawSpinRad = if (useRagdoll) ragdoll!!.yawSpinDeg * (PI.toFloat() / 180f) else 0f
-    val scaleY = if (crouching && alive) 0.78f else 1.0f
+    val scaleY = if (crouching && alive && !isKnockedOut) 0.78f else 1.0f
+    val zScale = if (isZombie && isZombieBoss) 1.18f else 1.0f
 
     val baseTint = if (hitFlash) 0xFFFF6B6BL else 0xFFFFFFFFL
+    val zombieSkinCol = when {
+      hitFlash -> 0xFFFF6B6BL
+      isZombieBoss -> 0xFF436339L
+      else -> 0xFF5D8A4CL
+    }
+    val zombieShirtCol = when {
+      hitFlash -> 0xFFFF6B6BL
+      isZombieBoss -> 0xFF2E1A18L
+      else -> 0xFF3E2723L
+    }
+    val zombiePantsCol = if (hitFlash) 0xFFFF6B6BL else 0xFF2B3028L
+    val zombieBloodCol = if (hitFlash) 0xFFFF8A8AL else 0xFF7F1D1DL
+    val zombieClawCol = if (hitFlash) 0xFFFF8A8AL else 0xFF991B1BL
     val bootCol = when {
       hitFlash -> 0xFFFF6B6BL
+      isZombie -> 0xFF1F241EL
       team == Team.CT -> 0xFF282C33L
       else -> 0xFF6B4B34L
     }
     val beltCol = when {
       hitFlash -> 0xFFFF6B6BL
+      isZombie -> 0xFF221816L
       team == Team.CT -> 0xFF222730L
       else -> 0xFF423022L
     }
     val buckleCol = if (hitFlash) 0xFFFF6B6BL else 0xFFAAB4C2L
-    val uniformTile = if (team == Team.CT) AtlasTiles.SOLDIER_CT_UNIFORM else AtlasTiles.SOLDIER_T_UNIFORM
-    val vestTile = if (team == Team.CT) AtlasTiles.SOLDIER_CT_VEST else AtlasTiles.SOLDIER_T_RIG
-    val pantsTile = if (team == Team.CT) AtlasTiles.SOLDIER_CT_PANTS else AtlasTiles.SOLDIER_T_PANTS
+    val uniformTile = if (isZombie) AtlasTiles.SOLDIER_SOLID else if (team == Team.CT) AtlasTiles.SOLDIER_CT_UNIFORM else AtlasTiles.SOLDIER_T_UNIFORM
+    val vestTile = if (isZombie) AtlasTiles.SOLDIER_SOLID else if (team == Team.CT) AtlasTiles.SOLDIER_CT_VEST else AtlasTiles.SOLDIER_T_RIG
+    val pantsTile = if (isZombie) AtlasTiles.SOLDIER_SOLID else if (team == Team.CT) AtlasTiles.SOLDIER_CT_PANTS else AtlasTiles.SOLDIER_T_PANTS
 
     val totalYawRad = yawRad + ragYawSpinRad
     val cosYaw = cos(totalYawRad)
@@ -396,16 +417,17 @@ object CharacterAndWeaponMeshes {
       }
       val wx = tx * cosYaw + tz * sinYaw
       val wz = -tx * sinYaw + tz * cosYaw
-      return Vec3(pos.x + wx, pos.y + ty, pos.z + wz)
+      return Vec3(pos.x + wx * zScale, pos.y + ty * zScale, pos.z + wz * zScale)
     }
 
     // Contact shadow disc under feet when alive
-    if (alive) {
-      mesh.addQuadY(pos.x - 0.36f, pos.y + 0.015f, pos.z - 0.36f, pos.x + 0.36f, pos.z + 0.36f, 0xFF18202CL)
+    if (alive && !isKnockedOut) {
+      val shadowR = 0.36f * zScale
+      mesh.addQuadY(pos.x - shadowR, pos.y + 0.015f, pos.z - shadowR, pos.x + shadowR, pos.z + shadowR, 0xFF18202CL)
     }
 
     // Leg stride / ragdoll knee bend
-    val stride = if (alive) sin(walkPhase) * 0.14f else 0f
+    val stride = if (alive && !isKnockedOut) sin(walkPhase) * (if (isZombie) 0.17f else 0.14f) else 0f
     val bootTopY = if (team == Team.CT) 0.22f else 0.16f
     val kneeBend = if (useRagdoll) ragdoll!!.kneeBend.coerceIn(0f, 1.3f) else 0f
     fun lowerLegXform(lx: Float, ly: Float, lz: Float, sideSign: Float): Vec3 {
@@ -422,16 +444,21 @@ object CharacterAndWeaponMeshes {
     mesh.addOrientedBox({ lx, ly, lz -> lowerLegXform(lx, ly, lz, 1f) }, 0.05f, 0.0f, -0.11f - stride, 0.21f, bootTopY, 0.15f - stride, bootCol, AtlasTiles.SOLDIER_BOOTS)
 
     // Left & Right Cargo Pants + Side Cargo Pockets
-    mesh.addOrientedBox({ lx, ly, lz -> lowerLegXform(lx, ly, lz, -1f) }, -0.21f, bootTopY, -0.11f + stride, -0.04f, 0.42f, 0.11f + stride, baseTint, pantsTile)
-    mesh.addOrientedBox({ lx, ly, lz -> lowerLegXform(lx, ly, lz, 1f) }, 0.04f, bootTopY, -0.11f - stride, 0.21f, 0.42f, 0.11f - stride, baseTint, pantsTile)
-    mesh.addOrientedBox(::xform, -0.21f, 0.42f, -0.11f + stride, -0.04f, 0.74f, 0.11f + stride, baseTint, pantsTile)
-    mesh.addOrientedBox(::xform, 0.04f, 0.42f, -0.11f - stride, 0.21f, 0.74f, 0.11f - stride, baseTint, pantsTile)
-    // Subtle outer cargo pockets on thighs
-    mesh.addOrientedBox(::xform, -0.23f, 0.42f, -0.07f + stride, -0.205f, 0.58f, 0.07f + stride, baseTint, pantsTile)
-    mesh.addOrientedBox(::xform, 0.205f, 0.42f, -0.07f - stride, 0.23f, 0.58f, 0.07f - stride, baseTint, pantsTile)
+    val pantsCol = if (isZombie) zombiePantsCol else baseTint
+    mesh.addOrientedBox({ lx, ly, lz -> lowerLegXform(lx, ly, lz, -1f) }, -0.21f, bootTopY, -0.11f + stride, -0.04f, 0.42f, 0.11f + stride, pantsCol, pantsTile)
+    mesh.addOrientedBox({ lx, ly, lz -> lowerLegXform(lx, ly, lz, 1f) }, 0.04f, bootTopY, -0.11f - stride, 0.21f, 0.42f, 0.11f - stride, pantsCol, pantsTile)
+    mesh.addOrientedBox(::xform, -0.21f, 0.42f, -0.11f + stride, -0.04f, 0.74f, 0.11f + stride, pantsCol, pantsTile)
+    mesh.addOrientedBox(::xform, 0.04f, 0.42f, -0.11f - stride, 0.21f, 0.74f, 0.11f - stride, pantsCol, pantsTile)
+    if (!isZombie) {
+      // Subtle outer cargo pockets on thighs
+      mesh.addOrientedBox(::xform, -0.23f, 0.42f, -0.07f + stride, -0.205f, 0.58f, 0.07f + stride, baseTint, pantsTile)
+      mesh.addOrientedBox(::xform, 0.205f, 0.42f, -0.07f - stride, 0.23f, 0.58f, 0.07f - stride, baseTint, pantsTile)
+    }
 
     // Waist Belt + Team-Specific Pouches / Silver Buckle
-    if (team == Team.CT) {
+    if (isZombie) {
+      mesh.addOrientedBox(::xform, -0.25f, 0.74f, -0.15f, 0.25f, 0.83f, 0.15f, beltCol, AtlasTiles.SOLDIER_SOLID)
+    } else if (team == Team.CT) {
       mesh.addOrientedBox(::xform, -0.25f, 0.74f, -0.15f, 0.25f, 0.84f, 0.15f, baseTint, AtlasTiles.SOLDIER_GEAR)
       mesh.addOrientedBox(::xform, -0.285f, 0.58f, -0.06f, -0.225f, 0.78f, 0.07f, beltCol, AtlasTiles.SOLDIER_GEAR)
       mesh.addOrientedBox(::xform, 0.225f, 0.71f, -0.07f, 0.275f, 0.84f, 0.08f, beltCol, AtlasTiles.SOLDIER_GEAR)
@@ -440,24 +467,42 @@ object CharacterAndWeaponMeshes {
       mesh.addOrientedBox(::xform, -0.055f, 0.75f, 0.145f, 0.055f, 0.82f, 0.165f, buckleCol, AtlasTiles.SOLDIER_SOLID)
     }
 
-    // Inner Shirt / Combat Jacket + Layered Plate Carrier Vest
-    mesh.addOrientedBox(::xform, -0.24f, 0.83f, -0.14f, 0.24f, 1.38f, 0.14f, baseTint, uniformTile)
-    mesh.addOrientedBox(::xform, -0.26f, 0.88f, -0.17f, 0.26f, 1.34f, 0.175f, baseTint, vestTile)
+    // Inner Shirt / Combat Jacket + Layered Plate Carrier Vest (or Tattered Bloodied Zombie Torso)
+    if (isZombie) {
+      mesh.addOrientedBox(::xform, -0.24f, 0.83f, -0.145f, 0.24f, 1.38f, 0.145f, zombieShirtCol, AtlasTiles.SOLDIER_SOLID)
+      // Chest laceration & exposed ribs blood patch
+      mesh.addOrientedBox(::xform, -0.13f, 0.94f, 0.138f, 0.11f, 1.24f, 0.162f, zombieBloodCol, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::xform, -0.09f, 1.02f, -0.16f, 0.09f, 1.28f, -0.138f, zombieBloodCol, AtlasTiles.SOLDIER_SOLID)
+      if (isZombieBoss) {
+        // Boss mutant jagged shoulder & spine bio-crests
+        mesh.addOrientedBox(::xform, -0.30f, 1.32f, -0.09f, -0.19f, 1.49f, 0.09f, zombieClawCol, AtlasTiles.SOLDIER_SOLID)
+        mesh.addOrientedBox(::xform, 0.19f, 1.32f, -0.09f, 0.30f, 1.49f, 0.09f, zombieClawCol, AtlasTiles.SOLDIER_SOLID)
+        mesh.addOrientedBox(::xform, -0.06f, 1.05f, -0.22f, 0.06f, 1.36f, -0.14f, zombieClawCol, AtlasTiles.SOLDIER_SOLID)
+      }
+    } else {
+      mesh.addOrientedBox(::xform, -0.24f, 0.83f, -0.14f, 0.24f, 1.38f, 0.14f, baseTint, uniformTile)
+      mesh.addOrientedBox(::xform, -0.26f, 0.88f, -0.17f, 0.26f, 1.34f, 0.175f, baseTint, vestTile)
 
-    if (team == Team.CT) {
-      val pouchCol = if (hitFlash) 0xFFFF6B6BL else 0xFF283F62L
-      mesh.addOrientedBox(::xform, -0.19f, 0.90f, 0.17f, -0.07f, 1.05f, 0.21f, pouchCol, AtlasTiles.SOLDIER_SOLID)
-      mesh.addOrientedBox(::xform, -0.06f, 0.90f, 0.17f, 0.06f, 1.05f, 0.21f, pouchCol, AtlasTiles.SOLDIER_SOLID)
-      mesh.addOrientedBox(::xform, 0.07f, 0.90f, 0.17f, 0.19f, 1.05f, 0.21f, pouchCol, AtlasTiles.SOLDIER_SOLID)
-      val packCol = if (hitFlash) 0xFFFF6B6BL else 0xFF213450L
-      mesh.addOrientedBox(::xform, -0.17f, 0.94f, -0.22f, 0.17f, 1.30f, -0.16f, packCol, AtlasTiles.SOLDIER_CT_UNIFORM)
+      if (team == Team.CT) {
+        val pouchCol = if (hitFlash) 0xFFFF6B6BL else 0xFF283F62L
+        mesh.addOrientedBox(::xform, -0.19f, 0.90f, 0.17f, -0.07f, 1.05f, 0.21f, pouchCol, AtlasTiles.SOLDIER_SOLID)
+        mesh.addOrientedBox(::xform, -0.06f, 0.90f, 0.17f, 0.06f, 1.05f, 0.21f, pouchCol, AtlasTiles.SOLDIER_SOLID)
+        mesh.addOrientedBox(::xform, 0.07f, 0.90f, 0.17f, 0.19f, 1.05f, 0.21f, pouchCol, AtlasTiles.SOLDIER_SOLID)
+        val packCol = if (hitFlash) 0xFFFF6B6BL else 0xFF213450L
+        mesh.addOrientedBox(::xform, -0.17f, 0.94f, -0.22f, 0.17f, 1.30f, -0.16f, packCol, AtlasTiles.SOLDIER_CT_UNIFORM)
+      } else if (alive && hasBomb) {
+        val c4PackCol = if (hitFlash) 0xFFFF6B6BL else 0xFF334155L
+        mesh.addOrientedBox(::xform, -0.14f, 0.95f, -0.22f, 0.14f, 1.24f, -0.145f, c4PackCol, AtlasTiles.SOLDIER_GEAR)
+        mesh.addOrientedBox(::xform, -0.05f, 1.13f, -0.232f, 0.05f, 1.19f, -0.218f, 0xFFEF4444L, AtlasTiles.SOLDIER_SOLID)
+      }
     }
 
-    val inspEnv = if (alive && inspectProgress > 0f) sin(inspectProgress.coerceIn(0f, 1f) * PI.toFloat()) else 0f
-    val relP = if (alive && reloadProgress > 0f && inspEnv <= 0.01f) reloadProgress.coerceIn(0f, 1f) else 0f
+    val inspEnv = if (alive && !isKnockedOut && inspectProgress > 0f) sin(inspectProgress.coerceIn(0f, 1f) * PI.toFloat()) else 0f
+    val relP = if (alive && !isKnockedOut && reloadProgress > 0f && inspEnv <= 0.01f) reloadProgress.coerceIn(0f, 1f) else 0f
     val relEnv = if (relP > 0f) sin(relP * PI.toFloat()) else 0f
     val headTiltRad = when {
       useRagdoll -> ragdoll!!.headTilt * (PI.toFloat() / 180f)
+      isZombie && alive && !isKnockedOut -> 0.18f + sin(walkPhase * 0.5f) * 0.09f
       inspEnv > 0.01f -> inspEnv * 0.22f
       relEnv > 0.01f -> relEnv * 0.14f
       else -> 0f
@@ -471,9 +516,22 @@ object CharacterAndWeaponMeshes {
     }
 
     // Neck + Head
-    val neckCol = if (hitFlash) 0xFFFF6B6BL else 0xFF202226L
-    mesh.addOrientedBox(::headXform, -0.075f, 1.36f, -0.075f, 0.075f, 1.44f, 0.075f, neckCol, AtlasTiles.SOLDIER_T_HEAD)
-    if (team == Team.CT) {
+    val neckCol = when {
+      hitFlash -> 0xFFFF6B6BL
+      isZombie -> zombieSkinCol
+      else -> 0xFF202226L
+    }
+    mesh.addOrientedBox(::headXform, -0.075f, 1.36f, -0.075f, 0.075f, 1.44f, 0.075f, neckCol, AtlasTiles.SOLDIER_SOLID)
+    if (isZombie) {
+      mesh.addOrientedBox(::headXform, -0.148f, 1.44f, -0.148f, 0.148f, 1.74f, 0.148f, zombieSkinCol, AtlasTiles.SOLDIER_SOLID)
+      // Sunken dark mouth + bloodied jaw
+      mesh.addOrientedBox(::headXform, -0.07f, 1.47f, 0.135f, 0.07f, 1.54f, 0.156f, 0xFF2A0A0AL, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::headXform, -0.055f, 1.44f, 0.14f, 0.055f, 1.48f, 0.155f, zombieBloodCol, AtlasTiles.SOLDIER_SOLID)
+      // Glowing crimson undead eyes
+      val eyeCol = if (isZombieBoss) 0xFFFF4500L else 0xFFFF2A2AL
+      mesh.addOrientedBox(::headXform, -0.095f, 1.61f, 0.142f, -0.035f, 1.655f, 0.160f, eyeCol, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::headXform, 0.035f, 1.61f, 0.142f, 0.095f, 1.655f, 0.160f, eyeCol, AtlasTiles.SOLDIER_SOLID)
+    } else if (team == Team.CT) {
       val ctHeadBaseCol = if (hitFlash) 0xFFFF6B6BL else 0xFF22252AL
       mesh.addOrientedBox(::headXform, -0.145f, 1.44f, -0.145f, 0.145f, 1.66f, 0.145f, ctHeadBaseCol, AtlasTiles.SOLDIER_T_HEAD)
       mesh.addQuadVec(
@@ -501,8 +559,8 @@ object CharacterAndWeaponMeshes {
       )
     }
 
-    // Articulated Aiming Arms + Ragdoll Splay + Weapon Inspect / Reload Showcase Pose
-    val pitchRad = if (alive) (-pitchDeg).coerceIn(-55f, 55f) * (PI.toFloat() / 180f) else 0f
+    // Articulated Aiming Arms + Ragdoll Splay + Weapon Inspect / Reload Showcase Pose (or Zombie Outstretched Claws)
+    val pitchRad = if (alive && !isKnockedOut) (-pitchDeg).coerceIn(-55f, 55f) * (PI.toFloat() / 180f) else 0f
     fun rightArmXform(lx: Float, ly: Float, lz: Float): Vec3 {
       if (useRagdoll) {
         val spread = ragdoll!!.rightArmSpread
@@ -511,6 +569,15 @@ object CharacterAndWeaponMeshes {
         val rx = sx * cos(spread) - sy * sin(spread)
         val ry = sx * sin(spread) + sy * cos(spread)
         return xform(0.24f + rx, 1.24f + ry, lz * 0.65f)
+      }
+      if (isZombie) {
+        val sway = sin(walkPhase) * 0.14f
+        val py = (ly + sway * 0.35f) - 1.24f
+        val pz = lz
+        val zPitch = pitchRad * 0.45f - 0.18f + sway
+        val ry = py * cos(zPitch) - pz * sin(zPitch)
+        val rz = py * sin(zPitch) + pz * cos(zPitch)
+        return xform(lx, 1.24f + ry, rz)
       }
       val liftY = inspEnv * 0.24f + relEnv * 0.08f
       val pullX = -inspEnv * 0.14f - relEnv * 0.08f
@@ -532,6 +599,15 @@ object CharacterAndWeaponMeshes {
         val ry = sx * sin(-spread) + sy * cos(-spread)
         return xform(-0.24f + rx, 1.24f + ry, lz * 0.65f)
       }
+      if (isZombie) {
+        val sway = -sin(walkPhase) * 0.14f
+        val py = (ly + sway * 0.35f) - 1.24f
+        val pz = lz
+        val zPitch = pitchRad * 0.45f - 0.18f + sway
+        val ry = py * cos(zPitch) - pz * sin(zPitch)
+        val rz = py * sin(zPitch) + pz * cos(zPitch)
+        return xform(lx, 1.24f + ry, rz)
+      }
       val relDrop = if (relP in 0.12f..0.68f) sin(seg(relP, 0.12f, 0.68f) * PI.toFloat()) else 0f
       val relRack = if (relP > 0.68f) sin(seg(relP, 0.68f, 0.94f) * PI.toFloat()) else 0f
       val lowerY = -inspEnv * 0.08f - relDrop * 0.18f + relRack * 0.08f
@@ -544,7 +620,15 @@ object CharacterAndWeaponMeshes {
       return xform(lx + reachX, 1.22f + ry, rz)
     }
 
-    if (team == Team.CT) {
+    if (isZombie) {
+      // Outstretched zombie arms reaching forward with bloody claw tips
+      mesh.addOrientedBox(::rightArmXform, 0.23f, 1.15f, -0.05f, 0.35f, 1.31f, 0.28f, zombieShirtCol, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::rightArmXform, 0.24f, 1.16f, 0.27f, 0.34f, 1.28f, 0.54f, zombieSkinCol, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::rightArmXform, 0.24f, 1.15f, 0.53f, 0.34f, 1.26f, 0.66f, zombieClawCol, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::leftArmXform, -0.35f, 1.15f, -0.05f, -0.23f, 1.31f, 0.28f, zombieShirtCol, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::leftArmXform, -0.34f, 1.16f, 0.27f, -0.24f, 1.28f, 0.54f, zombieSkinCol, AtlasTiles.SOLDIER_SOLID)
+      mesh.addOrientedBox(::leftArmXform, -0.34f, 1.15f, 0.53f, -0.24f, 1.26f, 0.66f, zombieClawCol, AtlasTiles.SOLDIER_SOLID)
+    } else if (team == Team.CT) {
       mesh.addOrientedBox(::rightArmXform, 0.22f, 1.06f, -0.06f, 0.34f, 1.28f, 0.32f, baseTint, AtlasTiles.SOLDIER_CT_UNIFORM)
       mesh.addOrientedBox(::rightArmXform, 0.18f, 1.04f, 0.30f, 0.28f, 1.15f, 0.42f, baseTint, AtlasTiles.SOLDIER_GLOVE)
       mesh.addOrientedBox(::leftArmXform, -0.32f, 1.06f, -0.05f, -0.14f, 1.26f, 0.28f, baseTint, AtlasTiles.SOLDIER_CT_UNIFORM)
@@ -558,7 +642,7 @@ object CharacterAndWeaponMeshes {
       mesh.addOrientedBox(::leftArmXform, -0.14f, 1.04f, 0.26f, 0.14f, 1.14f, 0.46f, baseTint, AtlasTiles.SOLDIER_T_GLOVE)
     }
 
-    if (!alive) return
+    if (!alive || isKnockedOut || isZombie || weaponId == WeaponId.FISTS) return
 
     // Held Weapon in 3rd-person world space with clear showcase rotation during inspect or reload
     val spec = WeaponCatalog.get(weaponId)
@@ -633,6 +717,31 @@ object CharacterAndWeaponMeshes {
           mesh.addOrientedBox(::weaponXform, 0.21f, 1.11f, 0.52f, 0.24f, 1.17f, 0.72f, mainCol, AtlasTiles.SOLDIER_SOLID)
           mesh.addOrientedBox(::weaponXform, 0.21f, 1.07f, 0.70f, 0.24f, 1.14f, 0.85f, mainCol, AtlasTiles.SOLDIER_SOLID)
         }
+        KnifeModelType.SKELETON -> {
+          // Skeletonized twin-bar grip + open finger ring + spear-point blade
+          mesh.addOrientedBox(::weaponXform, 0.195f, 1.08f, 0.34f, 0.255f, 1.14f, 0.40f, accCol, AtlasTiles.SOLDIER_GEAR)
+          mesh.addOrientedBox(::weaponXform, 0.195f, 1.08f, 0.40f, 0.214f, 1.14f, 0.52f, accCol, AtlasTiles.SOLDIER_GEAR)
+          mesh.addOrientedBox(::weaponXform, 0.236f, 1.08f, 0.40f, 0.255f, 1.14f, 0.52f, accCol, AtlasTiles.SOLDIER_GEAR)
+          mesh.addOrientedBox(::weaponXform, 0.21f, 1.10f, 0.52f, 0.24f, 1.16f, 0.85f, mainCol, AtlasTiles.SOLDIER_SOLID)
+        }
+        KnifeModelType.BAYONET -> {
+          // Cylindrical handle + top muzzle ring guard + sleek Bowie clip blade
+          mesh.addOrientedBox(::weaponXform, 0.198f, 1.08f, 0.34f, 0.252f, 1.14f, 0.51f, accCol, AtlasTiles.SOLDIER_GEAR)
+          mesh.addOrientedBox(::weaponXform, 0.185f, 1.07f, 0.51f, 0.265f, 1.19f, 0.54f, accCol, AtlasTiles.SOLDIER_SOLID)
+          mesh.addOrientedBox(::weaponXform, 0.208f, 1.10f, 0.54f, 0.242f, 1.17f, 0.89f, mainCol, AtlasTiles.SOLDIER_SOLID)
+        }
+        KnifeModelType.FLIP -> {
+          // Curved ergonomic handle + sweeping Persian folding blade
+          mesh.addOrientedBox(::weaponXform, 0.195f, 1.07f, 0.33f, 0.255f, 1.14f, 0.53f, accCol, AtlasTiles.SOLDIER_GEAR)
+          mesh.addOrientedBox(::weaponXform, 0.208f, 1.11f, 0.53f, 0.242f, 1.17f, 0.74f, mainCol, AtlasTiles.SOLDIER_SOLID)
+          mesh.addOrientedBox(::weaponXform, 0.210f, 1.13f, 0.72f, 0.240f, 1.18f, 0.88f, mainCol, AtlasTiles.SOLDIER_SOLID)
+        }
+        KnifeModelType.HUNTSMAN -> {
+          // Heavy tactical grip + thick guard + wide serrated tanto blade
+          mesh.addOrientedBox(::weaponXform, 0.192f, 1.07f, 0.33f, 0.258f, 1.15f, 0.51f, accCol, AtlasTiles.SOLDIER_GEAR)
+          mesh.addOrientedBox(::weaponXform, 0.175f, 1.06f, 0.51f, 0.275f, 1.18f, 0.54f, accCol, AtlasTiles.SOLDIER_SOLID)
+          mesh.addOrientedBox(::weaponXform, 0.205f, 1.09f, 0.54f, 0.245f, 1.19f, 0.87f, mainCol, AtlasTiles.SOLDIER_SOLID)
+        }
         KnifeModelType.DEFAULT -> {
           mesh.addOrientedBox(::weaponXform, 0.20f, 1.08f, 0.36f, 0.25f, 1.14f, 0.52f, accCol, AtlasTiles.SOLDIER_GEAR)
           mesh.addOrientedBox(::weaponXform, 0.21f, 1.10f, 0.52f, 0.24f, 1.16f, 0.80f, mainCol, AtlasTiles.SOLDIER_SOLID)
@@ -691,6 +800,30 @@ object CharacterAndWeaponMeshes {
     val trimTile = if (isDefaultFestive) AtlasTiles.WPN_FESTIVE_TRIM else AtlasTiles.WPN_CARBON
     val isPrimary = spec.slot == WeaponSlot.PRIMARY
 
+    if (dropped.weaponId == WeaponId.KNIFE) {
+      val bladeCol = dropped.primaryArgb ?: 0xFFBAE6FDL
+      val gripCol = dropped.accentArgb ?: 0xFF334155L
+      val edgeCol = dropped.glowArgb ?: 0xFFF8FAFCL
+      when (dropped.knifeModel) {
+        KnifeModelType.BUTTERFLY -> {
+          mesh.addOrientedBox(::xform, -0.042f, 0.0f, -0.18f, -0.012f, 0.036f, -0.01f, gripCol, AtlasTiles.WPN_CARBON)
+          mesh.addOrientedBox(::xform, 0.012f, 0.0f, -0.18f, 0.042f, 0.036f, -0.01f, gripCol, AtlasTiles.WPN_CARBON)
+          mesh.addOrientedBox(::xform, -0.024f, 0.008f, -0.01f, 0.024f, 0.030f, 0.30f, bladeCol, AtlasTiles.WPN_DAMASCUS)
+        }
+        KnifeModelType.KARAMBIT, KnifeModelType.TALON -> {
+          mesh.addOrientedBox(::xform, -0.025f, 0.0f, -0.17f, 0.025f, 0.036f, -0.01f, gripCol, AtlasTiles.WPN_KNURLED)
+          mesh.addOrientedBox(::xform, -0.020f, 0.006f, -0.01f, 0.022f, 0.032f, 0.16f, bladeCol, AtlasTiles.WPN_DAMASCUS)
+          mesh.addOrientedBox(::xform, 0.010f, 0.006f, 0.15f, 0.055f, 0.032f, 0.27f, edgeCol, AtlasTiles.WPN_DAMASCUS)
+        }
+        else -> {
+          mesh.addOrientedBox(::xform, -0.024f, 0.0f, -0.17f, 0.024f, 0.038f, -0.01f, gripCol, AtlasTiles.WPN_KNURLED)
+          mesh.addOrientedBox(::xform, -0.034f, 0.002f, -0.01f, 0.034f, 0.042f, 0.02f, edgeCol, AtlasTiles.WPN_ANODIZED)
+          mesh.addOrientedBox(::xform, -0.018f, 0.008f, 0.02f, 0.018f, 0.032f, 0.31f, bladeCol, AtlasTiles.WPN_DAMASCUS)
+        }
+      }
+      return
+    }
+
     if (isPrimary) {
       val bodyLen = if (dropped.weaponId == WeaponId.AWP) 0.58f else 0.44f
       val barrelEnd = if (dropped.weaponId == WeaponId.AWP) 0.88f else 0.66f
@@ -713,6 +846,33 @@ object CharacterAndWeaponMeshes {
         mesh.addOrientedBox(::xform, -0.024f, 0.02f, 0.20f, 0.024f, 0.07f, 0.38f, 0xFF1E293BL, AtlasTiles.WPN_CARBON)
       }
     }
+  }
+
+  fun buildThrownKnifeModel(
+    mesh: TexturedMeshBuilder,
+    thrown: ThrownKnifeEntity,
+  ) {
+    val yawRad = thrown.yawDeg * (PI.toFloat() / 180f)
+    val spinRad = thrown.spinDeg * (PI.toFloat() / 180f)
+    val sinY = sin(yawRad)
+    val cosY = cos(yawRad)
+    val sinS = sin(spinRad)
+    val cosS = cos(spinRad)
+    val pos = thrown.pos
+    fun xform(lx: Float, ly: Float, lz: Float): Vec3 {
+      // Forward spin around local X axis in flight
+      val sy = ly * cosS - lz * sinS
+      val sz = ly * sinS + lz * cosS
+      val rx = lx * cosY + sz * sinY
+      val rz = -lx * sinY + sz * cosY
+      return Vec3(pos.x + rx, pos.y + sy, pos.z + rz)
+    }
+    val bladeCol = thrown.primaryArgb ?: 0xFFBAE6FDL
+    val gripCol = thrown.accentArgb ?: 0xFF334155L
+    val edgeCol = thrown.glowArgb ?: 0xFFF8FAFCL
+    mesh.addOrientedBox(::xform, -0.022f, -0.022f, -0.16f, 0.022f, 0.022f, 0.0f, gripCol, AtlasTiles.WPN_KNURLED)
+    mesh.addOrientedBox(::xform, -0.034f, -0.028f, 0.0f, 0.034f, 0.028f, 0.028f, edgeCol, AtlasTiles.WPN_ANODIZED)
+    mesh.addOrientedBox(::xform, -0.016f, -0.014f, 0.028f, 0.016f, 0.024f, 0.30f, bladeCol, AtlasTiles.WPN_DAMASCUS)
   }
 
   data class WeaponViewAnimState(
@@ -820,6 +980,11 @@ object CharacterAndWeaponMeshes {
         glowOverride = glowOverride,
         anim = anim,
       )
+      return
+    }
+
+    if (weaponId == WeaponId.FISTS) {
+      buildFistsViewModel(mesh, team, anim)
       return
     }
 
@@ -2452,6 +2617,306 @@ object CharacterAndWeaponMeshes {
         mesh.addOrientedBox(mXform, 0.188f, -0.106f, -0.81f, 0.212f, -0.092f, -0.545f, edgeTint, AtlasTiles.WPN_RAIL)
         mesh.addOrientedBox(mXform, 0.193f, -0.186f, -0.895f, 0.207f, -0.118f, -0.825f, bladeTint, AtlasTiles.WPN_DAMASCUS)
       }
+      KnifeModelType.SKELETON -> {
+        // Finger-ring 360° draw flip + 720° horizontal helicopter finger-spin inspect + ring-whip attacks
+        var skPitch = 0f; var skYaw = 0f; var skRoll = 0f; var skTy = 0f; var skTz = 0f
+        if (anim.drawProgress > 0f) {
+          when {
+            drawT < 0.76f -> {
+              val u = smoothstep(seg(drawT, 0f, 0.76f))
+              skYaw = -360f * u
+              skRoll = 28f * sin(u * PI.toFloat())
+              skPitch = -16f * (1f - u)
+              skTy = sin(u * PI.toFloat()) * 0.04f
+            }
+            else -> {
+              val u = seg(drawT, 0.76f, 1f)
+              skRoll = -12f * sin(u * PI.toFloat())
+              skPitch = 6f * sin(u * PI.toFloat())
+            }
+          }
+        } else if (inspP > 0f) {
+          when {
+            inspP < 0.18f -> {
+              val u = smoothstep(seg(inspP, 0f, 0.18f))
+              skPitch = 58f * u
+              skRoll = 24f * u
+              skYaw = 18f * u
+            }
+            inspP < 0.68f -> {
+              val u = seg(inspP, 0.18f, 0.68f)
+              skPitch = 58f * (1f - 0.15f * sin(u * PI.toFloat()))
+              skYaw = 18f + smoothstep(u) * 720f
+              skRoll = 24f + sin(u * PI.toFloat() * 3f) * 16f
+              skTy = sin(u * PI.toFloat() * 2f) * 0.025f
+            }
+            inspP < 0.86f -> {
+              val u = seg(inspP, 0.68f, 0.86f)
+              val side = sin(u * PI.toFloat())
+              skPitch = 58f * (1f - smoothstep(u))
+              skYaw = 18f * (1f - smoothstep(u)) - 42f * side
+              skRoll = 24f * (1f - smoothstep(u)) - 34f * side
+            }
+            else -> {
+              val u = smoothstep(seg(inspP, 0.86f, 1f))
+              skRoll = -10f * sin(u * PI.toFloat())
+            }
+          }
+        } else if (fireP > 0f) {
+          val arc = sin(fireP * PI.toFloat())
+          when (variant) {
+            0 -> { skRoll = 180f * smoothstep(seg(fireP, 0f, 0.48f)) * (1f - smoothstep(seg(fireP, 0.55f, 1f))); skYaw = 26f * arc }
+            1 -> { skRoll = -180f * smoothstep(seg(fireP, 0f, 0.48f)) * (1f - smoothstep(seg(fireP, 0.55f, 1f))); skYaw = -26f * arc }
+            else -> { skRoll = 90f * arc; skPitch = -14f * arc; skTz = -0.15f * arc }
+          }
+        }
+        addFirstPersonRightArm(mesh, team, pivotXform(0.20f, -0.22f, -0.34f, rxDeg = skPitch * 0.15f, ryDeg = skYaw * 0.08f, tz = skTz * 0.6f))
+        val skXform = pivotXform(0.20f, -0.184f, -0.435f, rxDeg = skPitch, ryDeg = skYaw, rzDeg = skRoll, ty = skTy, tz = skTz)
+        // Skeletonized open-ring handle frame (front ring, rear pommel ring, dual side rails)
+        mesh.addOrientedBox(skXform, 0.178f, -0.214f, -0.365f, 0.222f, -0.154f, -0.315f, accentCol, AtlasTiles.WPN_ANODIZED)
+        mesh.addOrientedBox(skXform, 0.178f, -0.214f, -0.460f, 0.191f, -0.154f, -0.365f, accentCol, AtlasTiles.WPN_ANODIZED)
+        mesh.addOrientedBox(skXform, 0.209f, -0.214f, -0.460f, 0.222f, -0.154f, -0.365f, accentCol, AtlasTiles.WPN_ANODIZED)
+        mesh.addOrientedBox(skXform, 0.178f, -0.218f, -0.528f, 0.222f, -0.148f, -0.460f, accentCol, AtlasTiles.WPN_KNURLED)
+        // Spear-point double-bevel blade with center skeleton cutout + glowing edge bevel
+        mesh.addOrientedBox(skXform, 0.191f, -0.192f, -0.785f, 0.209f, -0.120f, -0.525f, bladeTint, AtlasTiles.WPN_DAMASCUS)
+        mesh.addOrientedBox(skXform, 0.194f, -0.180f, -0.875f, 0.206f, -0.132f, -0.780f, edgeTint, AtlasTiles.WPN_DAMASCUS)
+        mesh.addOrientedBox(skXform, 0.189f, -0.164f, -0.700f, 0.211f, -0.148f, -0.580f, 0xFF0F172AL, AtlasTiles.WPN_SOLID)
+        mesh.addOrientedBox(skXform, 0.190f, -0.125f, -0.790f, 0.210f, -0.114f, -0.525f, edgeTint, AtlasTiles.WPN_ANODIZED)
+      }
+      KnifeModelType.BAYONET -> {
+        // Classic CS Bayonet: Iconic thumb rollover wrap draw + mid-air toss-flip & bevel inspect
+        var bPitch = 0f; var bYaw = 0f; var bRoll = 0f; var bTy = 0f; var bTz = 0f
+        if (anim.drawProgress > 0f) {
+          when {
+            drawT < 0.76f -> {
+              val u = smoothstep(seg(drawT, 0f, 0.76f))
+              bPitch = -360f * u
+              bRoll = 38f * sin(u * PI.toFloat())
+              bYaw = -22f * sin(u * PI.toFloat())
+              bTy = 0.055f * sin(u * PI.toFloat())
+            }
+            else -> {
+              val u = seg(drawT, 0.76f, 1f)
+              bPitch = 12f * sin(u * PI.toFloat())
+              bRoll = -8f * sin(u * PI.toFloat())
+            }
+          }
+        } else if (inspP > 0f) {
+          when {
+            inspP < 0.24f -> {
+              val u = smoothstep(seg(inspP, 0f, 0.24f))
+              bYaw = 48f * u; bRoll = 28f * u
+            }
+            inspP < 0.62f -> {
+              val u = seg(inspP, 0.24f, 0.62f)
+              bYaw = 48f * (1f - u)
+              bPitch = 360f * smoothstep(u)
+              bRoll = 28f + 160f * sin(u * PI.toFloat())
+              bTy = 0.085f * sin(u * PI.toFloat())
+            }
+            inspP < 0.86f -> {
+              val u = seg(inspP, 0.62f, 0.86f)
+              val side = sin(u * PI.toFloat())
+              bYaw = -48f * side
+              bRoll = 28f * (1f - smoothstep(u)) - 32f * side
+            }
+            else -> {
+              val u = smoothstep(seg(inspP, 0.86f, 1f))
+              bPitch = -8f * sin(u * PI.toFloat())
+            }
+          }
+        } else if (fireP > 0f) {
+          val arc = sin(fireP * PI.toFloat())
+          if (variant == 2) {
+            bTz = -0.17f * arc; bRoll = 90f * arc
+          } else {
+            bYaw = (if (variant == 0) 24f else -24f) * arc
+            bRoll = (if (variant == 0) 32f else -32f) * arc
+          }
+        }
+        addFirstPersonRightArm(mesh, team, pivotXform(0.20f, -0.22f, -0.34f, rxDeg = bPitch * 0.12f, ryDeg = bYaw * 0.2f, tz = bTz * 0.6f))
+        val bXform = pivotXform(0.20f, -0.182f, -0.46f, rxDeg = bPitch, ryDeg = bYaw, rzDeg = bRoll, ty = bTy, tz = bTz)
+        // Ribbed cylindrical bayonet handle + pommel cap
+        mesh.addOrientedBox(bXform, 0.176f, -0.222f, -0.525f, 0.224f, -0.148f, -0.320f, accentCol, AtlasTiles.WPN_KNURLED)
+        mesh.addOrientedBox(bXform, 0.172f, -0.228f, -0.335f, 0.228f, -0.142f, -0.305f, 0xFFCBD5E1L, AtlasTiles.WPN_ANODIZED)
+        // Iconic bayonet crossguard with top muzzle-ring loop
+        mesh.addOrientedBox(bXform, 0.168f, -0.238f, -0.548f, 0.232f, -0.088f, -0.520f, 0xFF1E293BL, AtlasTiles.WPN_GUNMETAL)
+        mesh.addOrientedBox(bXform, 0.184f, -0.112f, -0.546f, 0.216f, -0.095f, -0.522f, 0xFF0F172AL, AtlasTiles.WPN_SOLID)
+        // Sleek Bowie clip-point blade + fuller
+        mesh.addOrientedBox(bXform, 0.191f, -0.192f, -0.835f, 0.209f, -0.114f, -0.545f, bladeTint, AtlasTiles.WPN_DAMASCUS)
+        mesh.addOrientedBox(bXform, 0.194f, -0.182f, -0.915f, 0.206f, -0.130f, -0.830f, edgeTint, AtlasTiles.WPN_DAMASCUS)
+        mesh.addOrientedBox(bXform, 0.189f, -0.145f, -0.770f, 0.211f, -0.132f, -0.575f, 0xFF1E293BL, AtlasTiles.WPN_SOLID)
+      }
+      KnifeModelType.FLIP -> {
+        // Articulated 2-piece Folding Flip Knife:
+        // Draw: whips blade open from inside lower handle slot.
+        // Inspect: closes blade downward into handle -> tosses closed knife high spinning -> catches -> snaps blade open!
+        var fPitch = 0f; var fYaw = 0f; var fRoll = 0f; var fTy = 0f; var fTz = 0f
+        var armRx = 0f; var armRy = 0f; var armTy = 0f; var armTz = 0f
+        var bladeFoldDeg = 0f // 0° = locked open forward; -168° = folded downward inside handle channel
+        if (anim.drawProgress > 0f) {
+          when {
+            drawT < 0.18f -> {
+              val u = smoothstep(seg(drawT, 0f, 0.18f))
+              bladeFoldDeg = -168f + 36f * u
+              fRoll = -36f; fPitch = 18f * (1f - u); fTy = -0.04f * (1f - u)
+            }
+            drawT < 0.56f -> {
+              val u = smoothstep(seg(drawT, 0.18f, 0.56f))
+              bladeFoldDeg = -132f * (1f - u) + 9f * sin(u * PI.toFloat())
+              fRoll = -36f + 62f * u
+              fYaw = 26f * sin(u * PI.toFloat())
+              fPitch = -14f * sin(u * PI.toFloat())
+            }
+            else -> {
+              val u = smoothstep(seg(drawT, 0.56f, 1f))
+              bladeFoldDeg = 8f * (1f - u) * sin(u * PI.toFloat())
+              fRoll = 26f * (1f - u)
+            }
+          }
+          armRx = fPitch * 0.16f; armRy = fYaw * 0.2f
+        } else if (inspP > 0f) {
+          when {
+            inspP < 0.22f -> {
+              // Stage 1: Fold the blade smoothly downward into the handle before throwing
+              val u = smoothstep(seg(inspP, 0f, 0.22f))
+              bladeFoldDeg = -168f * u
+              fPitch = -16f * sin(u * PI.toFloat())
+              fYaw = 20f * u
+              fRoll = -28f * u
+              armRx = fPitch * 0.35f; armRy = fYaw * 0.3f
+            }
+            inspP < 0.66f -> {
+              // Stage 2: Toss the closed knife upward out of the hand with a 360° flip & roll spin, then catch it
+              val u = seg(inspP, 0.22f, 0.66f)
+              val airtime = sin(u * PI.toFloat())
+              val su = smoothstep(u)
+              bladeFoldDeg = -168f
+              fTy = 0.235f * airtime
+              fTz = -0.055f * airtime
+              fPitch = 360f * su
+              fRoll = -28f + 360f * su
+              fYaw = 20f * (1f - u)
+              when {
+                u < 0.22f -> {
+                  val t = sin((u / 0.22f) * PI.toFloat())
+                  armTy = 0.036f * t; armRx = 16f * t
+                }
+                u > 0.78f -> {
+                  val c = sin(((u - 0.78f) / 0.22f) * PI.toFloat())
+                  armTy = -0.028f * c; armRx = -12f * c
+                }
+                else -> {
+                  armTy = -0.015f; armRx = -4f
+                }
+              }
+            }
+            inspP < 0.84f -> {
+              // Stage 3: Catch dip & crisp wrist flick snapping the blade back open
+              val u = smoothstep(seg(inspP, 0.66f, 0.84f))
+              val snap = sin(u * PI.toFloat())
+              bladeFoldDeg = -168f * (1f - u) + 10f * snap
+              fTy = -0.024f * snap
+              fRoll = -28f + 58f * u
+              fYaw = 32f * snap
+              fPitch = -14f * snap
+              armTy = -0.018f * snap; armRx = -10f * snap; armRy = 10f * snap
+            }
+            else -> {
+              // Stage 4: Showcase locked open blade & settle cleanly
+              val u = smoothstep(seg(inspP, 0.84f, 1f))
+              bladeFoldDeg = 0f
+              fRoll = 30f * (1f - u)
+              fYaw = 18f * sin(u * PI.toFloat()) * (1f - u)
+              fPitch = 6f * sin(u * PI.toFloat())
+            }
+          }
+        } else if (fireP > 0f) {
+          val arc = sin(fireP * PI.toFloat())
+          when (variant) {
+            0 -> { fYaw = 24f * arc; fRoll = 36f * arc }
+            1 -> { fYaw = -24f * arc; fRoll = -36f * arc }
+            else -> { fTz = -0.15f * arc; fPitch = -14f * arc; fRoll = 180f * smoothstep(seg(fireP, 0f, 0.4f)) * (1f - smoothstep(seg(fireP, 0.6f, 1f))) }
+          }
+          armRx = fPitch * 0.16f; armRy = fYaw * 0.2f; armTz = fTz * 0.6f
+        }
+        addFirstPersonRightArm(mesh, team, pivotXform(0.20f, -0.22f, -0.34f, rxDeg = armRx, ryDeg = armRy, ty = armTy, tz = armTz))
+        val fXform = pivotXform(0.20f, -0.184f, -0.45f, rxDeg = fPitch, ryDeg = fYaw, rzDeg = fRoll, ty = fTy, tz = fTz)
+        // Curved ergonomic G10 scale handle + silver pivot bolster + inner blade channel
+        mesh.addOrientedBox(fXform, 0.175f, -0.222f, -0.525f, 0.225f, -0.146f, -0.305f, accentCol, AtlasTiles.WPN_CARBON)
+        mesh.addOrientedBox(fXform, 0.172f, -0.226f, -0.542f, 0.228f, -0.142f, -0.495f, 0xFFCBD5E1L, AtlasTiles.WPN_ANODIZED)
+        mesh.addOrientedBox(fXform, 0.193f, -0.205f, -0.532f, 0.207f, -0.172f, -0.320f, 0xFF0F172AL, AtlasTiles.WPN_SOLID)
+        // Articulated Persian swept clip-point blade hinged at z=-0.522
+        val bladeXform = pivotXform(0.20f, -0.168f, -0.522f, rxDeg = bladeFoldDeg, parent = fXform)
+        mesh.addOrientedBox(bladeXform, 0.191f, -0.196f, -0.770f, 0.209f, -0.118f, -0.520f, bladeTint, AtlasTiles.WPN_DAMASCUS)
+        mesh.addOrientedBox(bladeXform, 0.193f, -0.176f, -0.895f, 0.207f, -0.104f, -0.765f, edgeTint, AtlasTiles.WPN_DAMASCUS)
+        mesh.addOrientedBox(bladeXform, 0.190f, -0.122f, -0.770f, 0.210f, -0.112f, -0.520f, edgeTint, AtlasTiles.WPN_ANODIZED)
+      }
+      KnifeModelType.HUNTSMAN -> {
+        // Heavy tactical tanto knife: weighty vertical air-toss draw + serrated spine showcase & mid-inspect flip
+        var hPitch = 0f; var hYaw = 0f; var hRoll = 0f; var hTy = 0f; var hTz = 0f
+        if (anim.drawProgress > 0f) {
+          when {
+            drawT < 0.68f -> {
+              val u = smoothstep(seg(drawT, 0f, 0.68f))
+              hPitch = 360f * u
+              hRoll = -28f * sin(u * PI.toFloat())
+              hTy = 0.088f * sin(u * PI.toFloat())
+            }
+            else -> {
+              val u = seg(drawT, 0.68f, 1f)
+              hPitch = -14f * sin(u * PI.toFloat())
+              hTy = -0.022f * sin(u * PI.toFloat())
+            }
+          }
+        } else if (inspP > 0f) {
+          when {
+            inspP < 0.34f -> {
+              val u = seg(inspP, 0f, 0.34f)
+              val sweep = sin(u * PI.toFloat() * 2f)
+              hYaw = 54f * sweep
+              hRoll = 34f * sweep
+            }
+            inspP < 0.72f -> {
+              val u = seg(inspP, 0.34f, 0.72f)
+              hPitch = -360f * smoothstep(u)
+              hRoll = 26f * sin(u * PI.toFloat())
+              hTy = 0.082f * sin(u * PI.toFloat())
+            }
+            else -> {
+              val u = smoothstep(seg(inspP, 0.72f, 1f))
+              val hold = sin(u * PI.toFloat())
+              hYaw = 40f * hold
+              hRoll = -26f * hold
+              hPitch = -10f * hold
+            }
+          }
+        } else if (fireP > 0f) {
+          val arc = sin(fireP * PI.toFloat())
+          if (variant == 2) {
+            hTz = -0.18f * arc; hPitch = -10f * arc
+          } else {
+            hPitch = -18f * arc
+            hYaw = (if (variant == 0) 26f else -26f) * arc
+            hRoll = (if (variant == 0) 34f else -34f) * arc
+          }
+        }
+        addFirstPersonRightArm(mesh, team, pivotXform(0.20f, -0.22f, -0.34f, rxDeg = hPitch * 0.14f, ryDeg = hYaw * 0.22f, tz = hTz * 0.6f))
+        val hXform = pivotXform(0.20f, -0.180f, -0.46f, rxDeg = hPitch, ryDeg = hYaw, rzDeg = hRoll, ty = hTy, tz = hTz)
+        // Heavy molded tactical grip + thick guard
+        mesh.addOrientedBox(hXform, 0.172f, -0.228f, -0.525f, 0.228f, -0.142f, -0.305f, accentCol, AtlasTiles.WPN_KNURLED)
+        mesh.addOrientedBox(hXform, 0.156f, -0.248f, -0.550f, 0.244f, -0.118f, -0.518f, 0xFF1E293BL, AtlasTiles.WPN_GUNMETAL)
+        // Broad tanto blade + angled tanto tip + serrated spine teeth
+        mesh.addOrientedBox(hXform, 0.189f, -0.202f, -0.805f, 0.211f, -0.098f, -0.545f, bladeTint, AtlasTiles.WPN_DAMASCUS)
+        mesh.addOrientedBox(hXform, 0.192f, -0.186f, -0.895f, 0.208f, -0.116f, -0.800f, edgeTint, AtlasTiles.WPN_DAMASCUS)
+        // 4 serrated spine teeth on top back edge
+        for (tooth in 0 until 4) {
+          val tz0 = -0.575f - tooth * 0.048f
+          mesh.addOrientedBox(hXform, 0.190f, -0.104f, tz0 - 0.026f, 0.210f, -0.084f, tz0, edgeTint, AtlasTiles.WPN_ANODIZED)
+        }
+        // Dark fuller groove along blade side
+        mesh.addOrientedBox(hXform, 0.187f, -0.162f, -0.760f, 0.213f, -0.144f, -0.575f, 0xFF0F172AL, AtlasTiles.WPN_SOLID)
+      }
       KnifeModelType.DEFAULT -> {
         // Sharp reverse-grip air-flip Draw + air-flip reverse showcase Inspect
         var dPitch = 0f; var dYaw = 0f; var dRoll = 0f; var dTy = 0f
@@ -2682,6 +3147,73 @@ object CharacterAndWeaponMeshes {
     val latchXform = pivotXform(0.221f, -0.202f, -0.288f, ryDeg = -latchAngle, parent = biteXform)
     mesh.addOrientedBox(latchXform, 0.214f, -0.212f, -0.292f, 0.228f, -0.192f, -0.246f, 0xFFE2E8F0L, AtlasTiles.WPN_ANODIZED)
     mesh.addOrientedBox(latchXform, 0.206f, -0.215f, -0.254f, 0.236f, -0.189f, -0.240f, 0xFF94A3B8L, AtlasTiles.WPN_ANODIZED)
+  }
+
+  private fun buildFistsViewModel(
+    mesh: TexturedMeshBuilder,
+    team: Team,
+    anim: WeaponViewAnimState,
+  ) {
+    val drawDrop = if (anim.drawProgress > 0f) anim.drawProgress * anim.drawProgress * 0.18f else 0f
+    val bob = sin(anim.walkBobPhase) * 0.012f
+    val fireP = anim.fireProgress
+    val inspP = anim.inspectProgress
+
+    var leftPunch = 0f
+    var rightPunch = 0f
+    if (fireP > 0f) {
+      val thrust = sin(fireP * PI.toFloat())
+      if (anim.attackVariant % 2 == 0) {
+        leftPunch = thrust
+      } else {
+        rightPunch = thrust
+      }
+    }
+
+    val inspEnv = if (inspP > 0f) sin(inspP * PI.toFloat()) else 0f
+    val inspFlex = if (inspP > 0f) sin(inspP * PI.toFloat() * 2f) * 0.024f else 0f
+
+    val sleeveCol = if (team == Team.CT) 0xFF273E5FL else 0xFFB34828L
+    val gloveCol = if (team == Team.CT) 0xFF4B5563L else 0xFF3F3933L
+    val knuckleCol = if (team == Team.CT) 0xFF94A3B8L else 0xFFD97706L
+
+    // Left Fist & Forearm
+    val lxform = pivotXform(
+      -0.19f, -0.22f, -0.34f,
+      rxDeg = -14f * leftPunch + 18f * inspEnv,
+      ryDeg = -22f * leftPunch + 12f * inspEnv,
+      rzDeg = -18f * leftPunch - 16f * inspEnv,
+      tx = 0.09f * leftPunch + 0.04f * inspEnv,
+      ty = -drawDrop + bob + 0.05f * leftPunch + 0.03f * inspEnv + inspFlex,
+      tz = -0.27f * leftPunch - 0.04f * inspEnv,
+    )
+    if (team == Team.CT) {
+      mesh.addOrientedBox(lxform, -0.255f, -0.31f, -0.36f, -0.155f, -0.19f, -0.02f, sleeveCol, AtlasTiles.WPN_KNURLED)
+    } else {
+      mesh.addOrientedBox(lxform, -0.258f, -0.315f, -0.14f, -0.152f, -0.185f, -0.02f, sleeveCol, AtlasTiles.WPN_KNURLED)
+      mesh.addOrientedBox(lxform, -0.250f, -0.305f, -0.36f, -0.160f, -0.195f, -0.14f, 0xFFD59B74L, AtlasTiles.WPN_SOLID)
+    }
+    mesh.addOrientedBox(lxform, -0.235f, -0.245f, -0.49f, -0.125f, -0.135f, -0.35f, gloveCol, AtlasTiles.WPN_KNURLED)
+    mesh.addOrientedBox(lxform, -0.232f, -0.168f, -0.50f, -0.128f, -0.130f, -0.455f, knuckleCol, AtlasTiles.WPN_ANODIZED)
+
+    // Right Fist & Forearm
+    val rxform = pivotXform(
+      0.19f, -0.22f, -0.34f,
+      rxDeg = -14f * rightPunch + 18f * inspEnv,
+      ryDeg = 22f * rightPunch - 12f * inspEnv,
+      rzDeg = 18f * rightPunch + 16f * inspEnv,
+      tx = -0.09f * rightPunch - 0.04f * inspEnv,
+      ty = -drawDrop - bob + 0.05f * rightPunch + 0.03f * inspEnv - inspFlex,
+      tz = -0.27f * rightPunch - 0.04f * inspEnv,
+    )
+    if (team == Team.CT) {
+      mesh.addOrientedBox(rxform, 0.155f, -0.31f, -0.36f, 0.255f, -0.19f, -0.02f, sleeveCol, AtlasTiles.WPN_KNURLED)
+    } else {
+      mesh.addOrientedBox(rxform, 0.152f, -0.315f, -0.14f, 0.258f, -0.185f, -0.02f, sleeveCol, AtlasTiles.WPN_KNURLED)
+      mesh.addOrientedBox(rxform, 0.160f, -0.305f, -0.36f, 0.250f, -0.195f, -0.14f, 0xFFD59B74L, AtlasTiles.WPN_SOLID)
+    }
+    mesh.addOrientedBox(rxform, 0.125f, -0.245f, -0.49f, 0.235f, -0.135f, -0.35f, gloveCol, AtlasTiles.WPN_KNURLED)
+    mesh.addOrientedBox(rxform, 0.128f, -0.168f, -0.50f, 0.232f, -0.130f, -0.455f, knuckleCol, AtlasTiles.WPN_ANODIZED)
   }
 
   private fun safeEdgeTint(fallback: Long): Long =

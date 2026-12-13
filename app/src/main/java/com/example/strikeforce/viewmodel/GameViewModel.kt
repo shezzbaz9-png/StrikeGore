@@ -18,6 +18,7 @@ import com.example.strikeforce.model.FpsTarget
 import com.example.strikeforce.model.GameMode
 import com.example.strikeforce.model.GraphicsQuality
 import com.example.strikeforce.model.HudState
+import com.example.strikeforce.model.KnifeModelType
 import com.example.strikeforce.model.LanRole
 import com.example.strikeforce.model.LanRoomInfo
 import com.example.strikeforce.model.LanSessionState
@@ -59,6 +60,7 @@ data class GameUiState(
   val showHudEditor: Boolean = false,
   val showLanModal: Boolean = false,
   val showLanChat: Boolean = false,
+  val showModMenu: Boolean = false,
   val giftDismissedSession: Boolean = false,
   val caseSpinState: CaseSpinState? = null,
   val lastUnboxedSkin: SkinItem? = null,
@@ -100,7 +102,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     ctBotCount: Int,
     tBotCount: Int,
   ) {
-    val effectiveMode = if (mapId == MapId.AWP_LEGO) GameMode.DEATHMATCH else mode
+    val effectiveMode = if (mapId == MapId.AWP_LEGO && mode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else mode
     val rule = lanManager.hostWeaponRestriction
     simulation.lanClientMode = isClient
     simulation.lanConnected = true
@@ -193,14 +195,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     _uiState.update {
       it.copy(
         selectedMap = mapId,
-        selectedMode = if (mapId == MapId.AWP_LEGO) GameMode.DEATHMATCH else it.selectedMode,
+        selectedMode = if (mapId == MapId.AWP_LEGO && it.selectedMode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else it.selectedMode,
       )
     }
   }
 
   fun selectMode(mode: GameMode) {
     _uiState.update {
-      val effective = if (it.selectedMap == MapId.AWP_LEGO) GameMode.DEATHMATCH else mode
+      val effective = if (it.selectedMap == MapId.AWP_LEGO && mode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else mode
       it.copy(selectedMode = effective)
     }
   }
@@ -377,7 +379,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun hostLanServer() {
     val st = _uiState.value
     val s = settings.value
-    val effectiveMode = if (st.selectedMap == MapId.AWP_LEGO) GameMode.DEATHMATCH else st.selectedMode
+    val effectiveMode = if (st.selectedMap == MapId.AWP_LEGO && st.selectedMode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else st.selectedMode
     lanManager.startHost(
       playerName = s.playerName,
       team = st.selectedTeam,
@@ -469,7 +471,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     simulation.isPaused = false
     simulation.lanClientMode = false
     simulation.lanConnected = false
-    val effectiveMode = if (st.selectedMap == MapId.AWP_LEGO) GameMode.DEATHMATCH else st.selectedMode
+    val effectiveMode = if (st.selectedMap == MapId.AWP_LEGO && st.selectedMode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else st.selectedMode
     simulation.startMatch(
       MatchConfig(
         playerTeam = st.selectedTeam,
@@ -527,8 +529,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         showPauseMenu = false,
         showHudEditor = false,
         showLanChat = false,
+        showModMenu = false,
       )
     }
+  }
+
+  fun toggleModMenu() {
+    _uiState.update {
+      val open = !it.showModMenu
+      simulation.isPaused = it.showBuyMenu || it.showPauseMenu || it.showHudEditor
+      it.copy(
+        showModMenu = open,
+        showBuyMenu = false,
+        showScoreboard = false,
+        showPauseMenu = false,
+        showLanChat = false,
+      )
+    }
+  }
+
+  fun closeModMenu() {
+    _uiState.update { it.copy(showModMenu = false) }
   }
 
   fun restartMatch() {
@@ -549,6 +570,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         showHudEditor = false,
         showLanModal = false,
         showLanChat = false,
+        showModMenu = false,
       )
     }
   }
@@ -562,9 +584,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun reload() = simulation.requestReload()
   fun jump() = simulation.requestJump()
   fun inspectWeapon() = simulation.requestInspect()
+  fun dropOrThrowWeapon() = simulation.dropActiveWeapon()
   fun toggleThirdPerson() = simulation.toggleThirdPerson()
   fun toggleSpectatorMode() = simulation.toggleSpectatorMode()
   fun cycleSpectator(delta: Int) = simulation.cycleSpectatorTarget(delta)
+
+  fun setModGodMode(enabled: Boolean) = simulation.setModGodMode(enabled)
+  fun setModFlyMode(enabled: Boolean) = simulation.setModFlyMode(enabled)
+  fun setModInfiniteAmmo(enabled: Boolean) = simulation.setModInfiniteAmmo(enabled)
+  fun setModSpeedBoost(enabled: Boolean) = simulation.setModSpeedBoost(enabled)
+  fun setModNoRecoil(enabled: Boolean) = simulation.setModNoRecoil(enabled)
+  fun setModOneHitKill(enabled: Boolean) = simulation.setModOneHitKill(enabled)
+  fun setModRapidFire(enabled: Boolean) = simulation.setModRapidFire(enabled)
+  fun setModBuyAnywhere(enabled: Boolean) = simulation.setModBuyAnywhere(enabled)
+  fun modAddCash() = simulation.modAddCash(16000)
+  fun modAddStrikeCredits(amount: Int = 10000) {
+    viewModelScope.launch {
+      settingsRepo.addCredits(amount)
+    }
+    soundEngine.playReload()
+  }
+  fun modHealAndArmor() = simulation.modHealAndArmor()
+  fun modKillAllEnemies() = simulation.modKillAllEnemies()
+  fun modEquipKnife(knifeModel: KnifeModelType, playInspectAnim: Boolean = true) {
+    simulation.modEquipKnife(knifeModel, playInspectAnim)
+    if (playInspectAnim) {
+      _uiState.update { it.copy(showModMenu = false) }
+    }
+  }
+  fun resetAllMods() = simulation.resetAllMods()
 
   override fun onCleared() {
     lanManager.stopDiscovery()

@@ -40,6 +40,11 @@ class SoundEngine(context: Context) {
   private var idReloadMagOut = 0
   private var idReloadMagIn = 0
   private var idReloadBolt = 0
+  private var idKnifeDraw = 0
+  private var idKnifeSpin = 0
+  private var idKnifeSlash = 0
+  private var idFistWhoosh = 0
+  private var idFistHit = 0
 
   init {
     val attrs = AudioAttributes.Builder()
@@ -66,6 +71,11 @@ class SoundEngine(context: Context) {
         idReloadMagOut = loadWav(cache, "sfx_reload_magout.wav", synthClick(0.09f))
         idReloadMagIn = loadWav(cache, "sfx_reload_magin.wav", synthClick(0.10f))
         idReloadBolt = loadWav(cache, "sfx_reload_bolt.wav", synthClick(0.13f))
+        idKnifeDraw = loadWav(cache, "sfx_knife_draw.wav", synthBladeShing(0.18f, 1650f, 3400f))
+        idKnifeSpin = loadWav(cache, "sfx_knife_spin.wav", synthBladeShing(0.14f, 1250f, 2400f))
+        idKnifeSlash = loadWav(cache, "sfx_knife_slash.wav", synthGunshot(0.10f, 440f, 0.42f, 24f))
+        idFistWhoosh = loadWav(cache, "sfx_fist_whoosh.wav", synthGunshot(0.08f, 240f, 0.36f, 34f))
+        idFistHit = loadWav(cache, "sfx_fist_hit.wav", synthGunshot(0.12f, 88f, 0.85f, 22f))
         loaded = true
       } catch (_: Throwable) {
       }
@@ -166,12 +176,23 @@ class SoundEngine(context: Context) {
       WeaponId.USP_S -> idSilenced
       WeaponId.XM1014 -> idShotgun
       WeaponId.MP9, WeaponId.P90 -> idSmg
-      WeaponId.KNIFE -> idReload
+      WeaponId.KNIFE -> if (idKnifeSlash != 0) idKnifeSlash else idReload
+      WeaponId.FISTS -> if (idFistWhoosh != 0) idFistWhoosh else idReload
       else -> idRifle
     }
     if (id != 0) {
       val v = volumeScale.coerceIn(0.05f, 1f)
       soundPool.play(id, v, v, 1, 0, 0.96f + Random.nextFloat() * 0.08f)
+    }
+  }
+
+  fun playFistHit(knockout: Boolean = false) {
+    if (isMuted || !loaded) return
+    val id = if (idFistHit != 0) idFistHit else idKnifeSlash
+    if (id != 0) {
+      val vol = if (knockout) 0.95f else 0.72f
+      val pitch = if (knockout) 0.72f else (0.94f + Random.nextFloat() * 0.14f)
+      soundPool.play(id, vol, vol, 1, 0, pitch)
     }
   }
 
@@ -218,6 +239,23 @@ class SoundEngine(context: Context) {
   fun playCaseWin() {
     if (isMuted || !loaded || idHitmarker == 0) return
     soundPool.play(idHitmarker, 0.9f, 0.9f, 1, 0, 1.25f)
+  }
+
+  fun playKnifeTrick(knifeModel: com.example.strikeforce.model.KnifeModelType, isInspect: Boolean) {
+    if (isMuted || !loaded) return
+    val id = if (isInspect) idKnifeSpin else idKnifeDraw
+    if (id == 0) return
+    val pitch = when (knifeModel) {
+      com.example.strikeforce.model.KnifeModelType.BUTTERFLY -> if (isInspect) 1.22f else 1.15f
+      com.example.strikeforce.model.KnifeModelType.KARAMBIT,
+      com.example.strikeforce.model.KnifeModelType.SKELETON -> if (isInspect) 1.30f else 1.24f
+      com.example.strikeforce.model.KnifeModelType.FLIP -> if (isInspect) 1.12f else 1.28f
+      com.example.strikeforce.model.KnifeModelType.HUNTSMAN,
+      com.example.strikeforce.model.KnifeModelType.M9_BAYONET -> if (isInspect) 0.88f else 0.92f
+      else -> 1.0f
+    }
+    val vol = if (isInspect) 0.44f else 0.56f
+    soundPool.play(id, vol, vol, 1, 0, pitch)
   }
 
   @Synchronized
@@ -288,6 +326,21 @@ class SoundEngine(context: Context) {
       val burst2 = if (t in 0.06f..0.095f) exp(-(t - 0.06f) * 70f) else 0f
       val wave = sin(2.0 * PI * 900.0 * t).toFloat() * 0.5f + (Random.nextFloat() * 2f - 1f) * 0.5f
       val s = (wave * (burst1 + burst2) * 0.7f).coerceIn(-1f, 1f)
+      out[i] = (s * 32767f).toInt().toShort()
+    }
+    return out
+  }
+
+  private fun synthBladeShing(durSec: Float, freqA: Float, freqB: Float): ShortArray {
+    val sr = 22050
+    val n = (sr * durSec).toInt()
+    val out = ShortArray(n)
+    for (i in 0 until n) {
+      val t = i.toFloat() / sr
+      val env = exp(-t * 17f) * (1f - exp(-t * 140f))
+      val ring = sin(2.0 * PI * freqA * t).toFloat() * 0.38f + sin(2.0 * PI * freqB * t).toFloat() * 0.28f
+      val whoosh = (Random.nextFloat() * 2f - 1f) * 0.34f * exp(-t * 28f)
+      val s = ((ring + whoosh) * env * 0.85f).coerceIn(-1f, 1f)
       out[i] = (s * 32767f).toInt().toShort()
     }
     return out

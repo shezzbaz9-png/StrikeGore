@@ -3,6 +3,7 @@ package com.example.strikeforce.engine
 import com.example.strikeforce.model.BotEntity
 import com.example.strikeforce.model.Box3
 import com.example.strikeforce.model.DestructibleObject
+import com.example.strikeforce.model.DestructibleType
 import com.example.strikeforce.model.MapDefinition
 import com.example.strikeforce.model.RagdollState
 import com.example.strikeforce.model.RampBox
@@ -11,6 +12,7 @@ import com.example.strikeforce.model.RayHit
 import com.example.strikeforce.model.RemoteLanPlayer
 import com.example.strikeforce.model.Team
 import com.example.strikeforce.model.Vec3
+import com.example.strikeforce.model.WorldSurface
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -413,6 +415,18 @@ object PhysicsEngine {
     // Check enemy bots
     for (bot in bots) {
       if (!bot.alive || bot.id == ignoreBotId || bot.team == shooterTeam) continue
+      if (bot.knockoutTimer > 0f) {
+        val downedBox = Box3(
+          bot.pos.x - 0.62f, bot.pos.y, bot.pos.z - 0.62f,
+          bot.pos.x + 0.62f, bot.pos.y + 0.72f, bot.pos.z + 0.62f,
+        )
+        val downedHit = downedBox.rayIntersect(origin, dir, bestDist)
+        if (downedHit != null && downedHit.distance < bestDist) {
+          bestDist = downedHit.distance
+          bestHit = downedHit.copy(botId = bot.id, isHeadshot = false)
+        }
+        continue
+      }
       val headBox = Box3(
         bot.pos.x - 0.24f, bot.pos.y + 1.36f, bot.pos.z - 0.24f,
         bot.pos.x + 0.24f, bot.pos.y + 1.82f, bot.pos.z + 0.24f,
@@ -437,6 +451,18 @@ object PhysicsEngine {
     // Check enemy remote LAN players
     for (rp in remotePlayers) {
       if (!rp.alive || rp.team == shooterTeam) continue
+      if (rp.knockoutTimer > 0f) {
+        val downedBox = Box3(
+          rp.pos.x - 0.62f, rp.pos.y, rp.pos.z - 0.62f,
+          rp.pos.x + 0.62f, rp.pos.y + 0.72f, rp.pos.z + 0.62f,
+        )
+        val downedHit = downedBox.rayIntersect(origin, dir, bestDist)
+        if (downedHit != null && downedHit.distance < bestDist) {
+          bestDist = downedHit.distance
+          bestHit = downedHit.copy(remoteClientId = rp.clientId, isHeadshot = false)
+        }
+        continue
+      }
       val h = if (rp.crouching) PLAYER_CROUCH_HEIGHT else PLAYER_HEIGHT
       val headMinY = rp.pos.y + h - 0.42f
       val headBox = Box3(
@@ -485,6 +511,275 @@ object PhysicsEngine {
     }
 
     return bestHit
+  }
+
+  data class PenetrationHit(
+    val actorHit: RayHit?,
+    val surfaceHits: List<RayHit>,
+    val damageScale: Float,
+    val endPoint: Vec3,
+  )
+
+  private fun surfaceResistancePerMeter(surface: WorldSurface): Float = when (surface) {
+    WorldSurface.OFFICE_GLASS -> 0.22f
+    WorldSurface.DUST_CRATE,
+    WorldSurface.DUST_DOOR,
+    WorldSurface.OFFICE_WOOD,
+    WorldSurface.OFFICE_DOOR,
+    WorldSurface.GIFT_WRAP, -> 0.55f
+    WorldSurface.LEGO_RED,
+    WorldSurface.LEGO_BLUE,
+    WorldSurface.LEGO_GREEN,
+    WorldSurface.LEGO_YELLOW,
+    WorldSurface.LEGO_GRIS,
+    WorldSurface.LEGO_JAUNE, -> 1.05f
+    else -> 1.25f
+  }
+
+  private fun raycastActorsOnly(
+    origin: Vec3,
+    dir: Vec3,
+    maxDist: Float,
+    shooterTeam: Team,
+    ignoreBotId: Int?,
+    canHitPlayer: Boolean,
+    playerPos: Vec3,
+    playerCrouching: Boolean,
+    bots: List<BotEntity>,
+    remotePlayers: List<RemoteLanPlayer>,
+  ): RayHit? {
+    var bestHit: RayHit? = null
+    var bestDist = maxDist
+
+    for (bot in bots) {
+      if (!bot.alive || bot.id == ignoreBotId || bot.team == shooterTeam) continue
+      if (bot.knockoutTimer > 0f) {
+        val downedBox = Box3(
+          bot.pos.x - 0.62f, bot.pos.y, bot.pos.z - 0.62f,
+          bot.pos.x + 0.62f, bot.pos.y + 0.72f, bot.pos.z + 0.62f,
+        )
+        val downedHit = downedBox.rayIntersect(origin, dir, bestDist)
+        if (downedHit != null && downedHit.distance < bestDist) {
+          bestDist = downedHit.distance
+          bestHit = downedHit.copy(botId = bot.id, isHeadshot = false)
+        }
+        continue
+      }
+      val headBox = Box3(
+        bot.pos.x - 0.24f, bot.pos.y + 1.36f, bot.pos.z - 0.24f,
+        bot.pos.x + 0.24f, bot.pos.y + 1.82f, bot.pos.z + 0.24f,
+      )
+      val headHit = headBox.rayIntersect(origin, dir, bestDist)
+      if (headHit != null && headHit.distance < bestDist) {
+        bestDist = headHit.distance
+        bestHit = headHit.copy(botId = bot.id, isHeadshot = true)
+        continue
+      }
+      val bodyBox = Box3(
+        bot.pos.x - 0.36f, bot.pos.y + 0.05f, bot.pos.z - 0.36f,
+        bot.pos.x + 0.36f, bot.pos.y + 1.36f, bot.pos.z + 0.36f,
+      )
+      val bodyHit = bodyBox.rayIntersect(origin, dir, bestDist)
+      if (bodyHit != null && bodyHit.distance < bestDist) {
+        bestDist = bodyHit.distance
+        bestHit = bodyHit.copy(botId = bot.id, isHeadshot = false)
+      }
+    }
+
+    for (rp in remotePlayers) {
+      if (!rp.alive || rp.team == shooterTeam) continue
+      if (rp.knockoutTimer > 0f) {
+        val downedBox = Box3(
+          rp.pos.x - 0.62f, rp.pos.y, rp.pos.z - 0.62f,
+          rp.pos.x + 0.62f, rp.pos.y + 0.72f, rp.pos.z + 0.62f,
+        )
+        val downedHit = downedBox.rayIntersect(origin, dir, bestDist)
+        if (downedHit != null && downedHit.distance < bestDist) {
+          bestDist = downedHit.distance
+          bestHit = downedHit.copy(remoteClientId = rp.clientId, isHeadshot = false)
+        }
+        continue
+      }
+      val h = if (rp.crouching) PLAYER_CROUCH_HEIGHT else PLAYER_HEIGHT
+      val headMinY = rp.pos.y + h - 0.42f
+      val headBox = Box3(
+        rp.pos.x - 0.24f, headMinY, rp.pos.z - 0.24f,
+        rp.pos.x + 0.24f, rp.pos.y + h, rp.pos.z + 0.24f,
+      )
+      val headHit = headBox.rayIntersect(origin, dir, bestDist)
+      if (headHit != null && headHit.distance < bestDist) {
+        bestDist = headHit.distance
+        bestHit = headHit.copy(remoteClientId = rp.clientId, isHeadshot = true)
+        continue
+      }
+      val bodyBox = Box3(
+        rp.pos.x - 0.36f, rp.pos.y + 0.05f, rp.pos.z - 0.36f,
+        rp.pos.x + 0.36f, headMinY, rp.pos.z + 0.36f,
+      )
+      val bodyHit = bodyBox.rayIntersect(origin, dir, bestDist)
+      if (bodyHit != null && bodyHit.distance < bestDist) {
+        bestDist = bodyHit.distance
+        bestHit = bodyHit.copy(remoteClientId = rp.clientId, isHeadshot = false)
+      }
+    }
+
+    if (canHitPlayer) {
+      val h = if (playerCrouching) PLAYER_CROUCH_HEIGHT else PLAYER_HEIGHT
+      val headMinY = playerPos.y + h - 0.42f
+      val headBox = Box3(
+        playerPos.x - 0.24f, headMinY, playerPos.z - 0.24f,
+        playerPos.x + 0.24f, playerPos.y + h, playerPos.z + 0.24f,
+      )
+      val headHit = headBox.rayIntersect(origin, dir, bestDist)
+      if (headHit != null && headHit.distance < bestDist) {
+        bestDist = headHit.distance
+        bestHit = headHit.copy(botId = -1, isHeadshot = true)
+      } else {
+        val bodyBox = Box3(
+          playerPos.x - 0.36f, playerPos.y + 0.05f, playerPos.z - 0.36f,
+          playerPos.x + 0.36f, headMinY, playerPos.z + 0.36f,
+        )
+        val bodyHit = bodyBox.rayIntersect(origin, dir, bestDist)
+        if (bodyHit != null && bodyHit.distance < bestDist) {
+          bestHit = bodyHit.copy(botId = -1, isHeadshot = false)
+        }
+      }
+    }
+
+    return bestHit
+  }
+
+  fun raycastShotPenetrating(
+    origin: Vec3,
+    dir: Vec3,
+    maxDist: Float,
+    penetrationPower: Float,
+    shooterTeam: Team,
+    ignoreBotId: Int?,
+    canHitPlayer: Boolean,
+    playerPos: Vec3,
+    playerCrouching: Boolean,
+    bots: List<BotEntity>,
+    map: MapDefinition,
+    destructibles: List<DestructibleObject>,
+    remotePlayers: List<RemoteLanPlayer> = emptyList(),
+  ): PenetrationHit {
+    if (penetrationPower <= 0.01f) {
+      val hit = raycastShot(
+        origin, dir, maxDist, shooterTeam, ignoreBotId, canHitPlayer,
+        playerPos, playerCrouching, bots, map, destructibles, remotePlayers,
+      )
+      val surfaces = if (hit != null && hit.botId == null && hit.remoteClientId == null) listOf(hit) else emptyList()
+      val actor = if (hit != null && (hit.botId != null || hit.remoteClientId != null)) hit else null
+      return PenetrationHit(
+        actorHit = actor,
+        surfaceHits = surfaces,
+        damageScale = 1f,
+        endPoint = hit?.point ?: (origin + dir * maxDist),
+      )
+    }
+
+    var segOrigin = origin
+    var remDist = maxDist
+    var remPower = penetrationPower
+    var dmgScale = 1.0f
+    var wallbangCount = 0
+    val surfaceHits = mutableListOf<RayHit>()
+
+    repeat(4) {
+      if (remDist <= 0.05f) {
+        return PenetrationHit(null, surfaceHits, dmgScale, origin + dir * maxDist)
+      }
+      val actorHit = raycastActorsOnly(
+        segOrigin, dir, remDist, shooterTeam, ignoreBotId, canHitPlayer,
+        playerPos, playerCrouching, bots, remotePlayers,
+      )
+      val worldLimit = actorHit?.distance ?: remDist
+
+      var bestWorldHit: RayHit? = null
+      var bestWorldExit = 0f
+      var bestCostPerMeter = 1.25f
+      var bestPenetrable = false
+      var bestDist = worldLimit
+
+      // Ground plane Y=0 stops bullets
+      if (dir.y < -1e-5f && segOrigin.y > 0f) {
+        val tGround = -segOrigin.y / dir.y
+        if (tGround in 0f..bestDist) {
+          bestDist = tGround
+          bestWorldHit = RayHit(tGround, segOrigin + dir * tGround, Vec3(0f, 1f, 0f))
+          bestPenetrable = false
+        }
+      }
+
+      for (wall in map.walls) {
+        val span = wall.rayIntersectSpan(segOrigin, dir, bestDist)
+        if (span != null && span.first.distance < bestDist) {
+          bestDist = span.first.distance
+          bestWorldHit = span.first
+          bestWorldExit = span.second
+          bestCostPerMeter = surfaceResistancePerMeter(wall.surface)
+          bestPenetrable = true
+        }
+      }
+
+      for (ramp in map.ramps) {
+        val hit = rayIntersectRamp(segOrigin, dir, bestDist, ramp)
+        if (hit != null && hit.distance < bestDist) {
+          bestDist = hit.distance
+          bestWorldHit = hit
+          bestPenetrable = false
+        }
+      }
+
+      for (obj in destructibles) {
+        if (obj.isDestroyed) continue
+        val span = obj.box.rayIntersectSpan(segOrigin, dir, bestDist)
+        if (span != null && span.first.distance < bestDist) {
+          bestDist = span.first.distance
+          bestWorldHit = span.first.copy(destructibleId = obj.id)
+          bestWorldExit = span.second
+          bestCostPerMeter = if (obj.type == DestructibleType.WOOD_CRATE) 0.50f else 1.55f
+          bestPenetrable = true
+        }
+      }
+
+      if (actorHit != null && (bestWorldHit == null || actorHit.distance <= bestWorldHit.distance)) {
+        return PenetrationHit(
+          actorHit = actorHit.copy(isWallbang = wallbangCount > 0),
+          surfaceHits = surfaceHits,
+          damageScale = dmgScale,
+          endPoint = actorHit.point,
+        )
+      }
+
+      if (bestWorldHit == null) {
+        return PenetrationHit(null, surfaceHits, dmgScale, segOrigin + dir * remDist)
+      }
+
+      surfaceHits += bestWorldHit
+      val thickness = (bestWorldExit - bestWorldHit.distance).coerceAtLeast(0.05f)
+      val penCost = thickness * bestCostPerMeter
+
+      if (!bestPenetrable || thickness > 2.6f || penCost > remPower) {
+        return PenetrationHit(null, surfaceHits, dmgScale, bestWorldHit.point)
+      }
+
+      // Bullet penetrates through this wall/crate/door!
+      remPower -= penCost
+      val falloff = (1f - (penCost / (penetrationPower * 1.15f))).coerceIn(0.30f, 0.92f)
+      dmgScale = (dmgScale * falloff).coerceAtLeast(0.22f)
+      wallbangCount++
+
+      val exitPt = segOrigin + dir * bestWorldExit
+      surfaceHits += RayHit(bestWorldExit, exitPt, dir)
+
+      val stepPast = bestWorldExit + 0.04f
+      segOrigin = segOrigin + dir * stepPast
+      remDist -= stepPast
+    }
+
+    return PenetrationHit(null, surfaceHits, dmgScale, segOrigin + dir * remDist.coerceAtLeast(0f))
   }
 
   fun hasLineOfSight(

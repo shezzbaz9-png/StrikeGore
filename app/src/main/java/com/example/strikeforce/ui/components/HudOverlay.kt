@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -118,6 +119,7 @@ fun HudOverlay(
   onOpenBuy: () -> Unit,
   onOpenScoreboard: () -> Unit,
   onOpenPause: () -> Unit,
+  onOpenModMenu: () -> Unit = {},
   onToggleLanChat: () -> Unit = {},
   onSendLanChat: (String) -> Unit = {},
   onCloseLanChat: () -> Unit = {},
@@ -223,6 +225,21 @@ fun HudOverlay(
               )
             }
           }
+          if (hud.hasAnyModActive) {
+            Surface(
+              color = HudScrim,
+              shape = RoundedCornerShape(6.dp),
+              border = BorderStroke(1.dp, Emerald400.copy(alpha = 0.75f)),
+              modifier = Modifier.testTag("mod_menu_badge"),
+            ) {
+              Text(
+                text = stringResource(R.string.mod_menu_badge),
+                style = MaterialTheme.typography.labelSmall,
+                color = Emerald400,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
         }
         if (!showLanChat && visibleChat.isNotEmpty()) {
           Column(
@@ -305,6 +322,14 @@ fun HudOverlay(
             contentDesc = stringResource(R.string.cd_chat_button),
             onClick = onToggleLanChat,
           )
+          HudTopButton(
+            label = stringResource(R.string.mod_label),
+            icon = Icons.Filled.Tune,
+            accent = if (hud.hasAnyModActive) Emerald400 else Sky400,
+            tag = "hud_mod_button",
+            contentDesc = stringResource(R.string.cd_mod_button),
+            onClick = onOpenModMenu,
+          )
         }
       }
 
@@ -331,9 +356,9 @@ fun HudOverlay(
                 color = if (item.killerTeam == Team.CT) Sky400 else Amber400,
               )
               Text(
-                text = "[${item.weaponName}]",
+                text = if (item.isWallbang) "[${item.weaponName} • ${stringResource(R.string.wallbang_tag)}]" else "[${item.weaponName}]",
                 style = MaterialTheme.typography.labelSmall,
-                color = if (item.isHeadshot) Red400 else Slate400,
+                color = if (item.isHeadshot) Red400 else if (item.isWallbang) Amber400 else Slate400,
                 fontSize = 10.sp,
               )
               Text(
@@ -363,6 +388,21 @@ fun HudOverlay(
         }
         hud.phase == RoundPhase.ROUND_OVER && hud.roundWinner != null -> {
           RoundEndBanner(hud = hud)
+        }
+        hud.isKnockedOut -> {
+          Surface(
+            color = HudScrim,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.5.dp, Red500),
+            modifier = Modifier.testTag("knocked_out_self_banner"),
+          ) {
+            Text(
+              text = stringResource(R.string.knocked_out_self),
+              style = MaterialTheme.typography.labelLarge,
+              color = Red400,
+              modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+          }
         }
         hud.isPlantingOrDefusing -> {
           Surface(
@@ -416,6 +456,51 @@ fun HudOverlay(
             )
           }
         }
+        hud.gameMode == GameMode.ZOMBIE && hud.phase == RoundPhase.ZOMBIE_PREP -> {
+          Surface(
+            color = HudScrim,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.5.dp, Emerald400),
+            modifier = Modifier.testTag("zombie_wave_prep_banner"),
+          ) {
+            Column(
+              modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              Text(
+                text = stringResource(
+                  R.string.zombie_prep_banner_fmt,
+                  hud.zombieWave,
+                  hud.phaseTimeRemaining.coerceAtLeast(1),
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = Emerald400,
+              )
+              if (hud.zombieWave >= 2) {
+                Text(
+                  text = stringResource(R.string.zombie_boss_alert),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Red400,
+                )
+              }
+            }
+          }
+        }
+        hud.gameMode == GameMode.ZOMBIE && hud.phase == RoundPhase.ZOMBIE_WAVE && hud.zombieBossAlive -> {
+          Surface(
+            color = HudScrim,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(1.dp, Red500.copy(alpha = 0.8f)),
+            modifier = Modifier.testTag("zombie_boss_banner"),
+          ) {
+            Text(
+              text = stringResource(R.string.zombie_boss_alert),
+              style = MaterialTheme.typography.labelSmall,
+              color = Red400,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            )
+          }
+        }
       }
     }
 
@@ -445,6 +530,28 @@ fun HudOverlay(
       }
     }
 
+    // 5-hit Fist Knockout Banner
+    if (hud.knockoutNoticeAlpha > 0.02f && hud.knockoutTargetName.isNotBlank()) {
+      val alpha = hud.knockoutNoticeAlpha.coerceIn(0f, 1f)
+      Surface(
+        color = HudScrim.copy(alpha = (alpha * 0.92f).coerceIn(0.1f, 0.92f)),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.5.dp, Amber400.copy(alpha = alpha)),
+        modifier = Modifier
+          .align(Alignment.TopCenter)
+          .safeDrawingPadding()
+          .padding(top = 142.dp)
+          .testTag("knockout_banner"),
+      ) {
+        Text(
+          text = stringResource(R.string.knockout_banner_fmt, hud.knockoutTargetName),
+          style = MaterialTheme.typography.labelLarge,
+          color = Amber400.copy(alpha = alpha),
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+      }
+    }
+
     // Bottom Center: Alive Player Status Bar OR Spectator Bar
     Box(
       modifier = Modifier
@@ -454,7 +561,7 @@ fun HudOverlay(
     ) {
       if (hud.playerAlive) {
         PlayerBottomBar(hud = hud)
-      } else if (hud.gameMode == GameMode.BOMB_DEFUSAL) {
+      } else if (hud.gameMode == GameMode.BOMB_DEFUSAL || hud.gameMode == GameMode.ZOMBIE) {
         SpectatorBar(
           hud = hud,
           onToggleMode = onToggleSpectatorMode,
@@ -840,57 +947,102 @@ private fun RoundStatusPill(hud: HudState) {
     RoundPhase.BOMB_PLANTED -> stringResource(R.string.phase_bomb_planted)
     RoundPhase.ROUND_OVER -> stringResource(R.string.phase_round_end)
     RoundPhase.DEATHMATCH -> stringResource(R.string.phase_deathmatch)
+    RoundPhase.ZOMBIE_PREP -> stringResource(R.string.phase_zombie_prep)
+    RoundPhase.ZOMBIE_WAVE -> stringResource(R.string.phase_zombie_wave)
   }
 
   Surface(
     color = HudScrim,
     shape = RoundedCornerShape(10.dp),
-    border = BorderStroke(1.dp, if (hud.bombPlanted) Red500 else Slate700),
+    border = BorderStroke(
+      1.dp,
+      when {
+        hud.bombPlanted || (hud.gameMode == GameMode.ZOMBIE && hud.zombieBossAlive) -> Red500
+        hud.gameMode == GameMode.ZOMBIE && hud.phase == RoundPhase.ZOMBIE_PREP -> Emerald400
+        else -> Slate700
+      },
+    ),
+    modifier = Modifier.testTag("round_status_pill"),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-      // CT count & score
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = stringResource(R.string.ct_short), style = MaterialTheme.typography.labelLarge, color = Sky400)
-        Text(text = "${hud.ctScore}", style = MaterialTheme.typography.titleMedium, color = CrispWhite)
-        Text(text = "(${hud.ctAlive})", style = MaterialTheme.typography.labelSmall, color = Sky400)
-      }
+      if (hud.gameMode == GameMode.ZOMBIE) {
+        // Survivors alive
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+          Text(text = stringResource(R.string.surv_short), style = MaterialTheme.typography.labelLarge, color = Sky400)
+          Text(text = "(${hud.ctAlive})", style = MaterialTheme.typography.titleMedium, color = CrispWhite)
+        }
 
-      // Timer, Round Counter & Phase
-      Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (hud.gameMode == GameMode.BOMB_DEFUSAL) {
+        // Wave counter, timer & zombie phase
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(
-            text = stringResource(R.string.round_counter_fmt, hud.roundNumber, hud.maxRounds),
+            text = stringResource(R.string.zombie_wave_fmt, hud.zombieWave, hud.zombieMaxWaves),
             style = MaterialTheme.typography.labelSmall,
             fontSize = 9.sp,
-            color = Sky400,
+            color = if (hud.zombieBossAlive) Red400 else Emerald400,
+          )
+          Text(
+            text = timeStr,
+            style = MaterialTheme.typography.labelLarge,
+            color = CrispWhite,
+          )
+          Text(
+            text = phaseText,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 9.sp,
+            color = if (hud.phase == RoundPhase.ZOMBIE_PREP) Emerald400 else Red400,
           )
         }
-        Text(
-          text = timeStr,
-          style = MaterialTheme.typography.labelLarge,
-          color = if (hud.bombPlanted) Red400 else CrispWhite,
-        )
-        Text(
-          text = phaseText,
-          style = MaterialTheme.typography.labelSmall,
-          fontSize = 9.sp,
-          color = when (hud.phase) {
-            RoundPhase.BUY_PHASE -> Emerald400
-            RoundPhase.BOMB_PLANTED -> Red400
-            else -> Slate400
-          },
-        )
-      }
 
-      // T count & score
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(text = "(${hud.tAlive})", style = MaterialTheme.typography.labelSmall, color = Amber400)
-        Text(text = "${hud.tScore}", style = MaterialTheme.typography.titleMedium, color = CrispWhite)
-        Text(text = stringResource(R.string.t_short), style = MaterialTheme.typography.labelLarge, color = Amber500)
+        // Remaining Zombies
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+          Text(text = "(${hud.zombiesRemaining})", style = MaterialTheme.typography.titleMedium, color = Red400)
+          Text(text = stringResource(R.string.zmb_short), style = MaterialTheme.typography.labelLarge, color = Red400)
+        }
+      } else {
+        // CT count & score
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(text = stringResource(R.string.ct_short), style = MaterialTheme.typography.labelLarge, color = Sky400)
+          Text(text = "${hud.ctScore}", style = MaterialTheme.typography.titleMedium, color = CrispWhite)
+          Text(text = "(${hud.ctAlive})", style = MaterialTheme.typography.labelSmall, color = Sky400)
+        }
+
+        // Timer, Round Counter & Phase
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+          if (hud.gameMode == GameMode.BOMB_DEFUSAL) {
+            Text(
+              text = stringResource(R.string.round_counter_fmt, hud.roundNumber, hud.maxRounds),
+              style = MaterialTheme.typography.labelSmall,
+              fontSize = 9.sp,
+              color = Sky400,
+            )
+          }
+          Text(
+            text = timeStr,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (hud.bombPlanted) Red400 else CrispWhite,
+          )
+          Text(
+            text = phaseText,
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 9.sp,
+            color = when (hud.phase) {
+              RoundPhase.BUY_PHASE -> Emerald400
+              RoundPhase.BOMB_PLANTED -> Red400
+              else -> Slate400
+            },
+          )
+        }
+
+        // T count & score
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(text = "(${hud.tAlive})", style = MaterialTheme.typography.labelSmall, color = Amber400)
+          Text(text = "${hud.tScore}", style = MaterialTheme.typography.titleMedium, color = CrispWhite)
+          Text(text = stringResource(R.string.t_short), style = MaterialTheme.typography.labelLarge, color = Amber500)
+        }
       }
     }
   }
@@ -945,12 +1097,17 @@ private fun PlayerBottomBar(hud: HudState) {
       horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       // HP
+      val hpTint = when {
+        hud.godModeEnabled -> Amber400
+        hud.hp > 30 -> Emerald400
+        else -> Red400
+      }
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Icon(Icons.Filled.Favorite, contentDescription = null, tint = if (hud.hp > 30) Emerald400 else Red400, modifier = Modifier.size(16.dp))
+        Icon(Icons.Filled.Favorite, contentDescription = null, tint = hpTint, modifier = Modifier.size(16.dp))
         Text(
           text = "${hud.hp}",
           style = MaterialTheme.typography.titleMedium,
-          color = if (hud.hp > 30) CrispWhite else Red400,
+          color = if (hud.godModeEnabled) Amber400 else if (hud.hp > 30) CrispWhite else Red400,
         )
       }
       // Armor
@@ -966,8 +1123,16 @@ private fun PlayerBottomBar(hud: HudState) {
       // Active Weapon + Ammo
       Column(horizontalAlignment = Alignment.End) {
         Text(text = weapon.displayName.uppercase(), style = MaterialTheme.typography.labelSmall, color = Amber400)
-        val ammoText = if (weapon.magSize > 0) "${hud.ammoInMag} / ${hud.reserveAmmo}" else "--"
-        Text(text = ammoText, style = MaterialTheme.typography.titleMedium, color = CrispWhite)
+        val ammoText = when {
+          weapon.magSize <= 0 -> "--"
+          hud.infiniteAmmoEnabled -> "∞ / ∞"
+          else -> "${hud.ammoInMag} / ${hud.reserveAmmo}"
+        }
+        Text(
+          text = ammoText,
+          style = MaterialTheme.typography.titleMedium,
+          color = if (hud.infiniteAmmoEnabled && weapon.magSize > 0) Emerald400 else CrispWhite,
+        )
       }
     }
   }
@@ -1098,7 +1263,11 @@ private fun MatchCompleteOverlay(
         color = accent,
       )
       Text(
-        text = "CT ${hud.ctScore}  —  ${hud.tScore} T",
+        text = if (hud.gameMode == GameMode.ZOMBIE) {
+          stringResource(R.string.zombie_wave_fmt, hud.zombieWave, hud.zombieMaxWaves)
+        } else {
+          "CT ${hud.ctScore}  —  ${hud.tScore} T"
+        },
         style = MaterialTheme.typography.titleMedium,
         color = CrispWhite,
       )

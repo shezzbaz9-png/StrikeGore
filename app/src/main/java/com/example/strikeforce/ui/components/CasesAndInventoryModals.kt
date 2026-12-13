@@ -453,7 +453,7 @@ fun CasesModal(
                   )
                   if (lastUnboxedSkin.knifeModel != KnifeModelType.DEFAULT) {
                     BadgeChip(
-                      text = stringResource(R.string.knife_model_fmt, lastUnboxedSkin.knifeModel.name),
+                      text = stringResource(R.string.knife_model_fmt, lastUnboxedSkin.knifeModel.displayName.uppercase()),
                       color = Amber400,
                     )
                   }
@@ -674,7 +674,7 @@ fun InventoryModal(
                       BadgeChip(text = skin.rarity.displayName.uppercase(), color = rColor)
                       BadgeChip(text = skin.effect.displayName.uppercase(), color = effectColor(skin.effect))
                       if (skin.knifeModel != KnifeModelType.DEFAULT) {
-                        BadgeChip(text = skin.knifeModel.name, color = Amber400)
+                        BadgeChip(text = skin.knifeModel.displayName.uppercase(), color = Amber400)
                       }
                     }
                   }

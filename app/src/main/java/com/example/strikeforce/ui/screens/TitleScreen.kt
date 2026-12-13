@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Dangerous
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalFireDepartment
@@ -643,11 +644,11 @@ fun TitleScreen(
             }
 
             val bombAllowed = selectedMap != MapId.AWP_LEGO
-            val effectiveMode = if (bombAllowed) selectedMode else GameMode.DEATHMATCH
+            val effectiveMode = if (!bombAllowed && selectedMode == GameMode.BOMB_DEFUSAL) GameMode.DEATHMATCH else selectedMode
             SelectorSectionLabel(text = stringResource(R.string.objective_mode))
             Row(
               modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
               TacticalOptionCard(
                 title = stringResource(R.string.mode_bomb),
@@ -670,6 +671,17 @@ fun TitleScreen(
                 containerColor = Slate850,
                 tag = "mode_dm_button",
                 onClick = { onSelectMode(GameMode.DEATHMATCH) },
+                modifier = Modifier.weight(1f),
+              )
+              TacticalOptionCard(
+                title = stringResource(R.string.mode_zombie),
+                subtitle = stringResource(R.string.mode_zombie_desc),
+                icon = Icons.Filled.Dangerous,
+                selected = effectiveMode == GameMode.ZOMBIE,
+                accentColor = Red400,
+                containerColor = Slate850,
+                tag = "mode_zombie_button",
+                onClick = { onSelectMode(GameMode.ZOMBIE) },
                 modifier = Modifier.weight(1f),
               )
             }

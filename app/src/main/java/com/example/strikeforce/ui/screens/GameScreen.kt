@@ -30,6 +30,7 @@ import com.example.strikeforce.model.LanSessionState
 import com.example.strikeforce.ui.components.BuyMenuModal
 import com.example.strikeforce.ui.components.HudLayoutEditor
 import com.example.strikeforce.ui.components.HudOverlay
+import com.example.strikeforce.ui.components.ModMenuOverlay
 import com.example.strikeforce.ui.components.PauseMenuModal
 import com.example.strikeforce.ui.components.ScoreboardModal
 import com.example.strikeforce.ui.components.TouchControls
@@ -50,6 +51,7 @@ fun GameScreen(
   showFpsCounter: Boolean,
   autoFireEnabled: Boolean,
   controlLayout: ControlLayoutConfig,
+  strikeCredits: Int = 0,
 ) {
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -112,6 +114,8 @@ fun GameScreen(
   BackHandler {
     if (uiState.showHudEditor) {
       viewModel.closeHudEditor()
+    } else if (uiState.showModMenu) {
+      viewModel.closeModMenu()
     } else if (uiState.showLanChat) {
       viewModel.closeLanChat()
     } else if (uiState.showBuyMenu || uiState.showScoreboard || uiState.showPauseMenu) {
@@ -137,6 +141,7 @@ fun GameScreen(
       onCycleWeapon = viewModel::cycleWeapon,
       onSelectSlot = viewModel::switchSlot,
       onInspect = viewModel::inspectWeapon,
+      onDropWeapon = viewModel::dropOrThrowWeapon,
       onToggleThirdPerson = viewModel::toggleThirdPerson,
     )
 
@@ -148,6 +153,7 @@ fun GameScreen(
       onOpenBuy = viewModel::toggleBuyMenu,
       onOpenScoreboard = viewModel::toggleScoreboard,
       onOpenPause = viewModel::togglePauseMenu,
+      onOpenModMenu = viewModel::toggleModMenu,
       onToggleLanChat = viewModel::toggleLanChat,
       onSendLanChat = viewModel::sendLanChat,
       onCloseLanChat = viewModel::closeLanChat,
@@ -200,6 +206,28 @@ fun GameScreen(
         onResume = viewModel::closeAllModals,
         onRestart = viewModel::restartMatch,
         onExitToTitle = viewModel::abortToTitle,
+      )
+    }
+
+    if (uiState.showModMenu) {
+      ModMenuOverlay(
+        hud = hud,
+        strikeCredits = strikeCredits,
+        onAddCash = viewModel::modAddCash,
+        onAddCredits = { viewModel.modAddStrikeCredits(10000) },
+        onHealAndArmor = viewModel::modHealAndArmor,
+        onKillAllEnemies = viewModel::modKillAllEnemies,
+        onToggleGodMode = viewModel::setModGodMode,
+        onToggleFlyMode = viewModel::setModFlyMode,
+        onToggleInfiniteAmmo = viewModel::setModInfiniteAmmo,
+        onToggleSpeedBoost = viewModel::setModSpeedBoost,
+        onToggleNoRecoil = viewModel::setModNoRecoil,
+        onToggleOneHitKill = viewModel::setModOneHitKill,
+        onToggleRapidFire = viewModel::setModRapidFire,
+        onToggleBuyAnywhere = viewModel::setModBuyAnywhere,
+        onEquipModKnife = viewModel::modEquipKnife,
+        onResetAll = viewModel::resetAllMods,
+        onClose = viewModel::closeModMenu,
       )
     }
 
